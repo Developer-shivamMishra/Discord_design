@@ -146,7 +146,7 @@ Step 2 Interview Questions & Answers:
    A: helmet() hardens browser-side HTTP headers by: (1) removing X-Powered-By so attackers don't easily fingerprint Express, (2) setting X-Frame-Options / CSP frame-ancestors to mitigate clickjacking, and (3) setting X-Content-Type-Options: nosniff (plus Content-Security-Policy and HSTS) to prevent MIME-sniffing and reduce XSS impact. However, Helmet does not protect against broken authentication/authorization, SQL/NoSQL injection, missing input validation, or DDoS/brute-force attacks — those require JWT/RBAC, parameterized queries/ORMs, Zod validation, and rate limiting.
 
 4. Q: Why do we pass credentials: true in cors(...), and why did we wrap app with http.createServer(app) instead of calling app.listen() directly?
-   A: With credentials: true (paired with an explicit origin, never *), browsers are allowed to attach HttpOnly cookies (like our upcoming refresh token cookie) on cross-origin requests from the React frontend. Wrapping app in http.createServer(app) gives us direct access to Node's underlying http.Server instance so we can attach Socket.IO to the exact same HTTP server and port in later phases without refactoring.
+   A: With credentials: true (paired with an explicit origin, never wildcard), browsers are allowed to attach HttpOnly cookies (like our upcoming refresh token cookie) on cross-origin requests from the React frontend. Wrapping app in http.createServer(app) gives us direct access to Node's underlying http.Server instance so we can attach Socket.IO to the exact same HTTP server and port in later phases without refactoring.
 
 ---
 
@@ -181,29 +181,96 @@ PostgreSQL 101 & Engineering Concepts Learned:
 7. prisma migrate dev vs prisma generate vs prisma migrate deploy: migrate dev creates and applies local SQL migrations; generate updates the local JS client in node_modules; migrate deploy safely applies existing migrations in production without prompting to reset data.
 8. Docker Volumes & Port Mapping: Named volumes mapped to /var/lib/postgresql/data persist database data across container restarts, and HOST:CONTAINER port mapping (6380:6379) avoids host port collisions with other local projects.
 
+Reading migration.sql Line by Line (Your First Real PostgreSQL SQL):
+1. CREATE TABLE "users": DDL (Data Definition Language) command that defines table structure, whereas DML (SELECT, INSERT, UPDATE, DELETE) reads or modifies rows.
+2. TEXT vs VARCHAR: In PostgreSQL, TEXT and VARCHAR use identical internal storage and performance — TEXT stores any string length without arbitrary limits.
+3. NOT NULL vs Nullable: NOT NULL rejects any INSERT missing that field; omitting NOT NULL allows NULL (meaning unknown/no value — not empty string or 0, so SQL checks IS NULL instead of = NULL).
+4. DEFAULT & TIMESTAMP(3): PostgreSQL automatically populates defaults (like false or CURRENT_TIMESTAMP with millisecond precision) even when rows are inserted directly via psql.
+5. CONSTRAINT "users_pkey" PRIMARY KEY ("id"): Guarantees id is unique and never NULL, and automatically creates a B-Tree index for instant lookups.
+6. CREATE UNIQUE INDEX "users_email_key" ON "users"("email"): Replaces slow O(n) Sequential Scans with O(log n) B-Tree Index Scans while physically blocking duplicate values at the database level.
+
 Step 3 Interview Questions, Answers & Cross-Questions:
 
-1. Q: Why use UUIDs instead of auto-incrementing integers (1, 2, 3) for User.id?
-   A: UUIDs prevent ID enumeration attacks (users cannot guess /users/2 or infer total user count) and allow generating IDs safely across distributed systems without a central counter.
-   Cross-Question: What is the downside of random UUID v4 as a PostgreSQL primary key at massive scale?
-   A: Because UUID v4 values are random, inserts land at random positions in the B-tree primary key index, causing frequent page splits and cache misses (index fragmentation). At very high scale, teams solve this with time-ordered UUIDs (UUID v7 or ULID) so new rows append sequentially at the end of the index.
+1. Q: Why choose PostgreSQL (Relational / SQL) over MongoDB (NoSQL) for a Discord-like platform?
+   A: Discord data is deeply relational: users belong to many servers, servers have roles, permissions, and channels, and channels hold messages. PostgreSQL enforces referential integrity with Foreign Keys (preventing orphan channels or invalid member references), supports fast JOINs across tables, enforces strict schemas at the DB level, and provides full ACID transactions out of the box.
+   Cross-Question: When would MongoDB be a better fit than PostgreSQL?
+   A: When data is genuinely document-shaped with rapidly changing or unpredictable fields per record (such as a CMS, product catalogs with varying attributes, or high-volume event logs) where you mostly fetch whole self-contained documents without cross-table joins.
 
-2. Q: What is the difference between npx prisma migrate dev, npx prisma generate, and npx prisma migrate deploy?
-   A: migrate dev creates a new .sql migration file, applies it to the local database, and regenerates the client; generate only rebuilds the JS client in node_modules without touching PostgreSQL; migrate deploy applies already-committed migrations in CI/production.
+2. Q: What is an Index in PostgreSQL, how does it speed up queries, and why shouldn't you index every column?
+   A: An index (default: B-Tree) is a separate sorted data structure pointing to table rows. It turns a full-table Sequential Scan O(n) into a fast tree lookup Index Scan O(log n).
+   Cross-Question: What is the downside of adding too many indexes on a write-heavy table like messages?
+   A: Every INSERT, UPDATE, or DELETE must update both the table and every index on that table, slowing down writes and consuming extra RAM and disk. On write-heavy tables, you only index columns you frequently filter or sort by (such as channel_id and created_at).
+
+3. Q: What is the difference between a Primary Key, a Unique Constraint, and a Foreign Key?
+   A: A Primary Key uniquely identifies each row (only one per table, never allows NULL). A Unique Constraint prevents duplicate values in a column or column pair (many allowed per table, allows NULL). A Foreign Key is a column in a child table referencing a Primary/Unique Key in a parent table so child rows cannot point to nonexistent parents.
+   Cross-Question: Why didn't our UNIQUE index on googleId crash when multiple email/password users all have googleId = NULL?
+   A: In standard SQL (and PostgreSQL by default), NULL means unknown, and two NULL values are never considered equal — so a UNIQUE index allows multiple NULL rows while blocking duplicate non-null Google IDs.
+
+4. Q: What are ACID transactions in PostgreSQL? Give a real example from this Discord project.
+   A: Atomicity (all queries succeed or all roll back), Consistency (every transaction leaves DB constraints valid), Isolation (concurrent transactions do not corrupt each other's intermediate state), and Durability (committed data survives crashes). In Discord, creating a server inserts the Server, default roles, the owner ServerMember row, and a #general channel — wrapping all four in one transaction guarantees no half-created server is left behind if a step fails.
+   Cross-Question: How does PostgreSQL guarantee Durability if power fails 1 millisecond after COMMIT?
+   A: Through WAL (Write-Ahead Logging): before reporting COMMIT as complete, PostgreSQL sequentially appends the change to the WAL on disk. On restart after a crash, PostgreSQL replays the WAL to recover every committed transaction.
+
+5. Q: What is the difference between DELETE, TRUNCATE, and DROP in PostgreSQL?
+   A: DELETE removes specific rows matching an optional WHERE clause (logs each row, fires triggers, slower on huge tables). TRUNCATE instantly wipes all rows while keeping the empty table definition intact. DROP removes both the data and the table structure completely from the database.
+
+6. Q: What is the difference between npx prisma migrate dev, npx prisma generate, and npx prisma migrate deploy?
+   A: migrate dev creates a new .sql migration file, applies it to the local database, and regenerates the client; generate only rebuilds the JS client in node_modules without touching PostgreSQL; migrate deploy applies already-committed SQL migrations in CI/production.
    Cross-Question: Why should you NEVER run prisma migrate dev in production?
-   A: migrate dev checks for schema drift and shadow databases and can prompt to reset or drop the database, which would destroy live user data. Production deployments must always use migrate deploy so only tested, committed SQL migrations run.
+   A: migrate dev checks for schema drift against a shadow database and can prompt to reset or drop the database, destroying live user data. Production deployments must always use migrate deploy.
 
-3. Q: Why do we create a single PrismaClient instance in config/db.js instead of instantiating new PrismaClient() in every route or DAO?
-   A: Each PrismaClient manages its own TCP connection pool to PostgreSQL. Creating new instances across files or per request quickly exhausts PostgreSQL's connection limit and triggers "too many clients already" errors; a singleton module shares one pool across the whole Node process.
+7. Q: Why do we create a single PrismaClient instance in config/db.js instead of instantiating new PrismaClient() in every route or DAO?
+   A: Each PrismaClient manages its own TCP connection pool to PostgreSQL. Creating new instances across files or requests quickly exhausts PostgreSQL's connection limit and triggers "too many clients already" errors; a singleton shares one pool across the Node process.
    Cross-Question: What happens if your Node app scales horizontally to 20 server instances and each opens a pool of 10 connections?
-   A: Those 200 combined connections exceed PostgreSQL's default max_connections (typically 100). Production systems solve this by placing an external connection pooler like PgBouncer (or RDS Proxy) in front of PostgreSQL to multiplex many app connections onto fewer database connections.
+   A: Those 200 combined connections exceed PostgreSQL's default max_connections (typically 100). Production architectures place an external connection pooler such as PgBouncer (or RDS Proxy) in front of PostgreSQL to multiplex many app connections onto fewer database connections.
 
-4. Q: Prisma connects lazily on the first query — so why did we still call await prisma.$connect() before httpServer.listen()?
-   A: Calling $connect() at startup enforces fail-fast behavior: if Docker Postgres is down or DATABASE_URL is misconfigured, the server exits immediately with a clear error instead of appearing healthy and failing only when the first user hits an API. It also warms the pool before traffic arrives.
-   Cross-Question: What should /api/health check beyond returning a static { status: "ok" }?
-   A: Running a lightweight query such as SELECT 1 verifies real end-to-end database connectivity, ensuring load balancers or Docker healthchecks do not route traffic to a process whose database connection is broken.
+---
 
-5. Q: Why do we mount a Docker volume at /var/lib/postgresql/data, and what does ports: "6380:6379" mean?
-   A: Containers have ephemeral filesystems, so mounting a named Docker volume at /var/lib/postgresql/data keeps PostgreSQL's data files intact on disk even if the container is stopped, removed, or recreated. Mapping "6380:6379" exposes container port 6379 (Redis's default inside the container) on host port 6380 so it does not collide with another Redis container using 6379 on the host machine.
-   Cross-Question: What happens if you accidentally mount the volume to the wrong container path (such as /var/lib/postgresql/postgres_data) and recreate the container?
-   A: PostgreSQL still writes its data inside /var/lib/postgresql/data in the container's writable layer rather than the mounted volume, so recreating the container silently wipes all database data.
+### [ ] Step 4 (Part 1 — In Progress) — PostgreSQL Foreign Keys, Zod Validation, bcrypt & Register Flow (feat/step-4-auth-jwt-sessions)
+
+What was built:
+- Added the Session model and One-to-Many Foreign Key relation in backend/prisma/schema.prisma (User 1 -> Many Sessions, ON DELETE CASCADE, non-unique B-Tree index on userId, unique index on refreshTokenHash) and ran migration 20261217190019_add_sessions/migration.sql.
+- Added Zod v4 input validation schemas (backend/src/validators/auth.validator.js) and a reusable validation middleware factory (backend/src/middlewares/validate.middleware.js).
+- Added timing-attack-safe password hashing/comparison (backend/src/utils/password.js) and dual-token JWT + SHA-256 + HttpOnly cookie helpers (backend/src/utils/token.js).
+- Added DAO layer files (backend/src/dao/user.dao.js with safe profileFields projection and backend/src/dao/session.dao.js).
+- Built and verified end-to-end POST /api/auth/register across all layers (auth.routes.js -> validate -> auth.controllers.js -> auth.service.js -> user.dao + session.dao -> PostgreSQL).
+
+Register Request Flow:
+
+    POST /api/auth/register
+      -> auth.routes.js
+      -> validate(registerSchema)   (Zod v4: validates types/formats, trims/lowercases email, strips extra fields)
+      -> auth.controllers.js        (reads req.body, user-agent, IP)
+      -> auth.service.js            (checks duplicate email/username -> 409, hashes password with bcrypt cost 12,
+                                     generates sessionId, Access JWT, Refresh JWT, SHA-256 refreshTokenHash)
+      -> user.dao.js + session.dao.js -> Prisma -> PostgreSQL ("users" + linked "sessions" row)
+      -> auth.controllers.js        (sets HttpOnly refreshToken cookie, returns JSON with user + accessToken)
+
+Key Engineering & PostgreSQL Concepts Learned:
+1. Prisma Schema vs Real PostgreSQL SQL: schema.prisma is Prisma's DSL that compiles into real PostgreSQL DDL SQL; single @ sets column rules (@id, @unique, @relation) while double @@ sets table rules (@@index, @@map).
+2. One-to-Many Foreign Keys (users -> sessions): Child rows in sessions store a userId column referencing users(id) via ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY ... ON DELETE CASCADE; the parent users table never stores an array of session IDs.
+3. Non-Unique vs Unique B-Tree Indexes: refreshTokenHash gets a UNIQUE index (blocks duplicates + fast lookup), while userId gets a regular non-unique CREATE INDEX because one user can have multiple active device sessions.
+4. Why Backend Zod Validation Is Mandatory: Client-side React validation can be bypassed via Postman/curl, and PostgreSQL only checks column data types (not email format or password rules). Zod validates early, normalizes email case, and strips unexpected fields.
+5. Dual-Token Auth Architecture: Short-lived Access JWT (15m) stays fast and stateless for API calls, while long-lived Refresh JWT (7d) lives in an HttpOnly cookie with its SHA-256 hash stored in PostgreSQL sessions for revocation and rotation.
+
+Step 4 (Part 1) Interview Questions, Answers & Cross-Questions:
+
+1. Q: In PostgreSQL, how is a One-to-Many relationship modeled (such as User -> Sessions), and why did we add a non-unique CREATE INDEX on userId?
+   A: PostgreSQL models One-to-Many by placing a Foreign Key column (userId) on the child "many" table (sessions) pointing to the parent table's Primary Key (users.id); the parent table does not store an array of child IDs. Because PostgreSQL automatically indexes Primary Keys and UNIQUE constraints but does not auto-index Foreign Keys, adding a non-unique CREATE INDEX on userId makes queries like "fetch or revoke all sessions for user X" use an O(log n) Index Scan instead of scanning the entire sessions table, while still allowing one user to hold multiple device sessions.
+   Cross-Question: What is the difference between ON DELETE CASCADE, ON DELETE SET NULL, and ON DELETE RESTRICT on a Foreign Key?
+   A: ON DELETE CASCADE automatically deletes child rows when the parent row is deleted (ideal for sessions owned by a deleted user). ON DELETE SET NULL keeps the child row and sets its foreign key to NULL (useful for preserving chat messages as "Deleted User"). ON DELETE RESTRICT blocks deleting the parent row if any child rows still reference it.
+
+2. Q: Why do production backends use BOTH a short-lived Access Token and a long-lived Refresh Token stored in PostgreSQL instead of one long-lived JWT?
+   A: A single long-lived JWT cannot be revoked early without checking the database on every request, meaning a stolen token stays valid for days, whereas a single short-lived JWT forces users to log in repeatedly. Combining a short-lived stateless Access JWT (15m) with a long-lived Refresh JWT (7d) backed by a PostgreSQL sessions table gives fast API verification plus immediate server-side session revocation on logout or suspicious activity.
+   Cross-Question: Why did we hash the user's password with bcrypt (cost 12) but hash the Refresh Token with SHA-256?
+   A: Passwords are short and human-guessable, so they need a deliberately slow, salted hash like bcrypt to defeat brute-force cracking. Refresh JWTs are already high-entropy cryptographic strings that cannot be brute-forced, so fast deterministic SHA-256 lets PostgreSQL look up the exact token hash directly via the UNIQUE index on sessions.refreshTokenHash.
+
+3. Q: Why do we validate request bodies with Zod on the backend if the React frontend already validates forms and PostgreSQL enforces column types?
+   A: Attackers can bypass frontend JavaScript completely using Postman or curl, and PostgreSQL only checks column storage types (for instance, PostgreSQL accepts "not-an-email" or a 1-character password as valid TEXT). Zod rejects malformed input at the Express middleware layer before touching the service or database, normalizes fields like trimming and lowercasing emails, and returns structured field-level 400 errors.
+   Cross-Question: What is a Mass Assignment vulnerability, and how does req.body = result.data in our Zod middleware prevent it?
+   A: Mass Assignment happens when an endpoint passes raw req.body directly into a database insert/update, letting an attacker inject extra fields like isEmailVerified: true or role: "ADMIN". By default, z.object(...) strips any keys not explicitly declared in the schema, so reassigning req.body = result.data ensures only whitelisted fields reach the controller and database.
+
+4. Q: Explain the httpOnly, secure, sameSite, and path flags on our Refresh Token cookie — which specific web attacks do they mitigate?
+   A: httpOnly: true blocks browser JavaScript (document.cookie) from reading the cookie, protecting it from XSS token theft. secure: true restricts cookie transmission to HTTPS in production so network sniffers cannot intercept it over plain HTTP. sameSite: "lax" (or "strict") prevents third-party sites from silently triggering authenticated cross-site requests, mitigating CSRF attacks. path: "/api/auth" ensures the browser only attaches the refresh cookie to auth endpoints rather than every API request.
+   Cross-Question: Why should you never put sensitive data like passwordHash inside a JWT payload even though JWTs are signed?
+   A: Standard JWTs are signed, not encrypted — the header and payload are merely Base64URL-encoded and anyone holding the token can decode and read every field in plain text. Signing only guarantees tamper detection, not confidentiality.
