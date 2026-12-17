@@ -1,0 +1,56 @@
+const { prisma } = require("../config/db");
+
+const profileFields = {
+  id: true,
+  username: true,
+  email: true,
+  avatarUrl: true,
+  bio: true,
+  isEmailVerified: true,
+  createdAt: true,
+};
+
+const createUser = async ({ username, email, passwordHash }) => {
+  return prisma.user.create({
+    data: {
+      username,
+      email,
+      passwordHash,
+    },
+    select: profileFields,
+  });
+};
+
+const findUserByEmail = async (email) => {
+  return prisma.user.findUnique({
+    where: { email },
+    select: {
+      ...profileFields,
+      passwordHash: true,
+    },
+  });
+};
+
+const findUserByUsername = async (username) => {
+  return prisma.user.findUnique({
+    where: { username },
+    select: {
+      id: true,
+    },
+  });
+};
+
+const findUserById = async (id) => {
+  return prisma.user.findUnique({
+    where: { id },
+    select: profileFields,
+  });
+};
+
+module.exports = {
+  createUser,
+  findUserByEmail,
+  findUserByUsername,
+  findUserById,
+  profileFields,
+};

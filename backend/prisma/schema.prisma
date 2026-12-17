@@ -24,6 +24,24 @@ model User {
   isEmailVerified  Boolean  @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+  sessions         Session[]
 
   @@map("users")
+}
+
+model Session{
+  id                 String       @id @default(uuid())
+  userId             String        
+  refreshTokenHash   String       @unique
+  userAgent          String?       
+  ipAddress           String?
+  expiresAt          DateTime
+  revokedAt          DateTime?
+  createdAt          DateTime    @default(now())
+
+  user User @relation(fields : [userId], references : [id], onDelete : Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+
 }
