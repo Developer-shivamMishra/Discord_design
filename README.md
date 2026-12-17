@@ -63,3 +63,21 @@ npm run dev
 3. **`dependencies` vs `devDependencies`:** Runtime packages (`express`, `helmet`, `cors`, etc.) go in `dependencies`; developer-only tools like `nodemon` (auto-restarts server on save) belong in `devDependencies` so production builds stay lean.
 4. **Splitting `app.js` and `server.js`:** `app.js` configures Express (middlewares, routes, error handling) without opening a port, while `server.js` loads `.env`, creates the server, attaches Socket.IO/databases, and listens on a port.
 5. **How Git Tracks Folders:** Git tracks *file contents*, not empty directories — empty `src/` subfolders appear in the repository automatically as files are added to each layer.
+
+---
+
+### Step 2 — Express Core Middlewares & Centralized Error Handling (`feat/step-2-express-middlewares-errors`)
+
+**What was built:**
+- Created `backend/src/utils/ApiError.js` (`ApiError` extending `Error` with `statusCode`, `errors`, `success: false`, and `Error.captureStackTrace`).
+- Created `backend/src/middlewares/error.middleware.js` with `notFoundHandler` and a 4-parameter centralized `errorHandler`.
+- Wired core middlewares in `backend/src/app.js` (`helmet`, `cors` with `credentials: true`, `morgan("dev")`, `express.json()`, `cookie-parser`), added `GET /api/health`, and placed `notFoundHandler` + `errorHandler` last.
+- Updated `backend/src/server.js` to load `dotenv` first and wrap `app` in `http.createServer(app)` listening on `process.env.PORT`.
+
+**Key Engineering Concepts Learned:**
+1. **Helmet:** Removes `X-Powered-By` and sets defensive HTTP response headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options`, CSP, HSTS) to reduce browser-side attack surfaces like clickjacking and MIME sniffing.
+2. **Morgan:** Logs each HTTP request (`method`, `route`, `status`, `response time`, `size`) in real time so latency and failing endpoints are immediately visible during development.
+3. **CORS (`credentials: true`):** Controls which frontend origins may call the API and allows browsers to send `HttpOnly` auth cookies across origins.
+4. **Middleware Order & 4-Parameter Error Handler:** Express runs middlewares top-to-bottom and only treats a function as an error handler when it declares 4 parameters `(err, req, res, next)`. Placing `notFoundHandler` after all routes and `errorHandler` last ensures every error returns consistent JSON (hiding stack traces outside `development`).
+5. **Middleware Factory vs Middleware Reference:** Factory helpers like `helmet()` are invoked to return a middleware function, while custom middlewares like `errorHandler` and `notFoundHandler` are passed by reference (`app.use(errorHandler)` without `()`).
+6. **`http.createServer(app)`:** Wraps Express in a raw Node HTTP server so Socket.IO can attach to the same server and port later without refactoring.

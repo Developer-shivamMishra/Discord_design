@@ -1,6 +1,36 @@
 const express = require("express")
+const cors= require('cors')
+const helmet = require('helmet')
+const morgon = require('morgan')
+const cookieParser = require("cookie-parser")
+const {errorHanlder,notFoundHandler} = require("./middlewares/error.middleware")
+
+
+
 
 
 const app = express()
+
+app.use(helmet())
+app.use(cors({
+    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    credentials:true
+}))
+
+app.use(morgon("dev"))
+app.use(express.json())
+app.use(cookieParser())
+
+//Router
+app.get('/api/health', (req, res) => {
+    res.status(200).json(
+        { message: 'Server is healthy' ,
+            success:true,
+            status:"ok"
+        });
+})
+
+app.use(notFoundHandler)
+app.use(errorHanlder)
 
 module.exports =  app
