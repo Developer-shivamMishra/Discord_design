@@ -4,6 +4,7 @@ const helmet = require('helmet')
 const morgon = require('morgan')
 const cookieParser = require("cookie-parser")
 const {errorHanlder,notFoundHandler} = require("./middlewares/error.middleware")
+const { prisma } = require("./config/db")
 
 
 
@@ -22,7 +23,8 @@ app.use(express.json())
 app.use(cookieParser())
 
 //Router
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async(req, res) => {
+    await  prisma.$queryRaw`SELECT 1`
     res.status(200).json(
         { message: 'Server is healthy' ,
             success:true,
