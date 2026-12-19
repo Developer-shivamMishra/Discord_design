@@ -6,6 +6,7 @@ const cookieParser = require("cookie-parser")
 const {errorHanlder,notFoundHandler} = require("./middlewares/error.middleware")
 const { prisma } = require("./config/db")
 const authRouter = require("./routes/auth.routes")
+const userRouter = require("./routes/user.route")
 
 
 
@@ -34,6 +35,7 @@ app.get('/api/health', async(req, res) => {
 })
 
 app.use('/api/auth',authRouter)
+app.use('/api/user',userRouter)
 app.use(notFoundHandler)
 app.use(errorHanlder)
 

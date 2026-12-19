@@ -19,7 +19,7 @@ A real-time gaming community and communication platform built to practice produc
 - [x] Step 1: Project Setup & Layered Folder Skeleton (chore/step-1-project-setup)
 - [x] Step 2: Express Core Middlewares & Centralized Error Handling (feat/step-2-express-middlewares-errors)
 - [x] Step 3: PostgreSQL 101, Docker Compose (Postgres + Redis), & Prisma ORM Setup (feat/step-3-postgres-docker-prisma)
-- [ ] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions
+- [x] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions (feat/step-4-auth-jwt-sessions)
 - [ ] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0
 - [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (RBAC Permissions)
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
@@ -226,7 +226,7 @@ Step 3 Interview Questions, Answers & Cross-Questions:
 
 ---
 
-### [ ] Step 4 (Part 1 — In Progress) — PostgreSQL Foreign Keys, Zod Validation, bcrypt & Register Flow (feat/step-4-auth-jwt-sessions)
+### [x] Step 4 (Part 1) — PostgreSQL Foreign Keys, Zod Validation, bcrypt & Register Flow (feat/step-4-auth-jwt-sessions)
 
 What was built:
 - Added the Session model and One-to-Many Foreign Key relation in backend/prisma/schema.prisma (User 1 -> Many Sessions, ON DELETE CASCADE, non-unique B-Tree index on userId, unique index on refreshTokenHash) and ran migration 20261217190019_add_sessions/migration.sql.
@@ -274,3 +274,65 @@ Step 4 (Part 1) Interview Questions, Answers & Cross-Questions:
    A: httpOnly: true blocks browser JavaScript (document.cookie) from reading the cookie, protecting it from XSS token theft. secure: true restricts cookie transmission to HTTPS in production so network sniffers cannot intercept it over plain HTTP. sameSite: "lax" (or "strict") prevents third-party sites from silently triggering authenticated cross-site requests, mitigating CSRF attacks. path: "/api/auth" ensures the browser only attaches the refresh cookie to auth endpoints rather than every API request.
    Cross-Question: Why should you never put sensitive data like passwordHash inside a JWT payload even though JWTs are signed?
    A: Standard JWTs are signed, not encrypted — the header and payload are merely Base64URL-encoded and anyone holding the token can decode and read every field in plain text. Signing only guarantees tamper detection, not confidentiality.
+
+---
+
+### [x] Step 4 (Part 2 — Completed) — Login, Protected Route (/api/user/me), Refresh Token Rotation & Logout (feat/step-4-auth-jwt-sessions)
+
+What was built:
+- Completed POST /api/auth/login with timing-attack-safe password verification (dummyhash fallback), generic 401 responses, passwordHash stripping via object rest destructuring, and multi-device session creation in PostgreSQL.
+- Built stateless JWT auth middleware (backend/src/middlewares/auth.middleware.js) verifying Authorization: Bearer tokens and distinguishing TokenExpiredError from invalid tokens.
+- Built protected GET /api/user/me (backend/src/routes/user.route.js, getMeController, getMyProfile) fetching fresh profile fields from PostgreSQL using req.user.id.
+- Built POST /api/auth/refresh with Refresh Token Rotation, atomic compare-and-swap updateMany in PostgreSQL (revokedRefreshToken), and automatic stolen-token reuse detection (revokedAllSession).
+- Built idempotent POST /api/auth/logout revoking the current device session in PostgreSQL and clearing the HttpOnly cookie with matching path/flags.
+
+Auth Flows (Login, Protected Route, Refresh Rotation & Logout):
+
+    POST /api/auth/login
+      -> validate(loginSchema) -> loginController -> auth.service.login
+      -> findUserByEmail(email) (selects profileFields + passwordHash)
+      -> comparePassword(password, user ? user.passwordHash : null) (always runs bcrypt)
+      -> invalid? throw 401 "Invalid email or password"
+      -> strip passwordHash -> create new Session row (1 row per device)
+      -> set HttpOnly refreshToken cookie + return 200 JSON { user, accessToken }
+
+    GET /api/user/me
+      -> authMiddleware reads Authorization: Bearer <accessToken>
+      -> verifyAccessToken() in memory (zero DB query!) -> attaches req.user = { id, username }
+      -> getMeController -> getMyProfile(req.user.id) -> PostgreSQL SELECT profileFields -> 200 JSON
+
+    POST /api/auth/refresh
+      -> reads req.cookies.refreshToken (no body, no Bearer header)
+      -> verifyRefreshToken() -> findSessionById(sid) (JOINs safe user via FK)
+      -> checks session exists, belongs to userId, not revoked, not expired
+      -> compares SHA-256 hash: mismatch -> revokedAllSession(userId) + 401 reuse detected
+      -> generates new Access JWT + new Refresh JWT (same sessionId)
+      -> atomic SQL UPDATE WHERE id = sid AND refreshTokenHash = oldHash AND revokedAt IS NULL
+      -> count === 0 (concurrent replay/race condition) -> revokedAllSession(userId) + 401
+      -> sets rotated HttpOnly refreshToken cookie + returns 200 JSON { user, accessToken }
+
+    POST /api/auth/logout
+      -> reads req.cookies.refreshToken -> revokedSession(sid, sub) (sets revokedAt = NOW())
+      -> res.clearCookie(refreshToken, matching path/httpOnly/sameSite/secure) -> 200 JSON
+
+Step 4 (Part 2) Interview Questions, Answers & Cross-Questions:
+
+1. Q: What is Refresh Token Rotation, and how does Reuse Detection protect users if a Refresh Token is stolen?
+   A: With rotation, every call to POST /api/auth/refresh replaces the old refresh token with a brand-new refresh token and updates the stored hash in PostgreSQL. If an attacker steals an older token and tries to replay it after the real user already refreshed, the incoming hash no longer matches the database hash — signaling token theft, so the backend immediately revokes all sessions for that user and forces a fresh login.
+   Cross-Question: How do you prevent a race condition if the attacker and the real user both send the same valid refresh token at the exact same millisecond?
+   A: Perform an atomic compare-and-swap SQL UPDATE using WHERE id = $1 AND refreshTokenHash = $oldHash AND revokedAt IS NULL (Prisma updateMany). PostgreSQL row-level locking guarantees only one request matches and gets count === 1; the second request gets count === 0, triggering reuse detection and revoking all sessions.
+
+2. Q: Why do we use a dummy bcrypt hash comparison when a user logs in with an email that does not exist, and why return the same 401 message for both wrong email and wrong password?
+   A: Returning the identical generic message ("Invalid email or password") prevents User Enumeration attacks where attackers probe which emails are registered. Running bcrypt.compare against a precomputed dummy hash when user is null equalizes response time (~200ms in both cases), preventing Timing Attacks where attackers distinguish real emails from nonexistent ones by measuring latency.
+   Cross-Question: Why do we also need this null-safe path when supporting Google OAuth users?
+   A: Users who signed up exclusively through Google OAuth have passwordHash = NULL in PostgreSQL. Passing null falls through to the dummy hash comparison and safely returns false without crashing or revealing whether the account exists.
+
+3. Q: Why does authMiddleware verify the Access JWT purely in memory instead of querying PostgreSQL on every request?
+   A: Stateless JWT signature verification avoids an extra database round-trip on every single API request (messages, channels, reactions), keeping latency low and reducing load on PostgreSQL. Because the Access Token expires quickly (15 minutes), exposure from a revoked or deleted account is tightly bounded while sensitive operations or refreshes still verify against PostgreSQL.
+   Cross-Question: What is the difference between HTTP 401 Unauthorized and HTTP 403 Forbidden?
+   A: 401 means the client is not authenticated (missing, invalid, or expired token — "who are you?"). 403 means the client IS authenticated, but lacks permission to perform the action (for example, a normal server member trying to delete a server — "I know who you are, but you are not allowed").
+
+4. Q: Why does POST /api/auth/logout need to pass matching cookie options (especially path: "/api/auth") to res.clearCookie(), and why should logout be idempotent?
+   A: Browsers identify cookies by the combination of name, domain, and path. Calling res.clearCookie("refreshToken") without the matching path ("/api/auth") fails silently because the browser treats "/" as a different cookie and keeps the old token. Making logout idempotent (succeeding and clearing the cookie even if the token is already expired or missing) guarantees users are never trapped in a broken logged-in state.
+   Cross-Question: What happens to the user's still-valid 15-minute Access Token immediately after they click Logout?
+   A: Because Access Tokens are stateless, it remains technically valid until its 15-minute expiry unless a token blocklist (e.g., in Redis) is checked. In practice, the frontend discards the Access Token from memory immediately on logout, and the revoked PostgreSQL session blocks any future /api/auth/refresh call.
