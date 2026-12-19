@@ -1,4 +1,5 @@
 const { prisma } = require("../config/db");
+const { profileFields } = require("./user.dao");
 
 /**
  * Whenever a user successfully logs in, create a new session record in PostgreSQL.
@@ -28,6 +29,17 @@ const findActiveSession = async (id, userId) => {
     },
   });
 };
+
+const findSessionById = async (id) => {
+  return prisma.session.findUnique({
+    where:{
+      id
+    },
+    include:{
+      user:{select:profileFields}
+    }
+  })
+}
 
 /**
  **Imagine Discord has a settings page called Manage Devices.
@@ -102,5 +114,5 @@ const revokedRefreshToken = async (id, userId, oldTokenHash, newTokenHash) => {
 }
 
 module.exports = {
-    createSession,findActiveSession,getUserSession,revokedAllSession,revokedSession,revokedRefreshToken
+    createSession,findActiveSession,findSessionById,getUserSession,revokedAllSession,revokedSession,revokedRefreshToken
 }
