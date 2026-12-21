@@ -1,11 +1,18 @@
+const { prisma } = require("../config/db")
+const { sendEmail } = require("../config/mailer")
 const { createSession, findSessionById, revokedAllSession, revokedSession, revokedRefreshToken } = require("../dao/session.dao")
 const { findUserByEmail, findUserByUsername, createUser, findUserById } = require("../dao/user.dao")
+const { invalidateUserTokens, createToken, findTokenByHash, findLatestActiveToken, markTokenUsed, incrementsAttmepts } = require("../dao/varificationToken.dao")
 const ApiError = require("../utils/ApiError")
+const { generateVeriToken, hashOtp, generateOtp, verifyOtpHash } = require("../utils/otp")
 const { hashPassword, comparePassword } = require("../utils/password")
 const { generateAccessToken, generateRefreshToken, hashToken, REFRESH_COOKIE_NAME, verifyRefreshToken } = require("../utils/token")
 
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_OTP_ATTEMPTS = 5;
 
 const register =async ({username,email,password,userAgent,ipAddress }) => {
     
@@ -158,4 +165,107 @@ const logout= async (incomingRefreshToken) => {
         await revokedSession(payload.sid,payload.sub)
     
 }
-module.exports = {register , login,getMyProfile,refreshTokens,logout}
+
+const sendVarifacationEmail = async (userId) => {
+    const user  = await findUserById(userId)
+    if(!user) throw new ApiError(404,"user not found");
+
+    if(user.isEmailVerified) throw  new ApiError(400,"Email already Existed")
+    
+        await invalidateUserTokens(user.id,"EMAIL_VERIFY")
+
+        const rawToken = generateVeriToken()
+        await createToken({
+            userId:user.id,
+            type:"EMAIL_VERIFY",
+            tokenHash:hashOtp(rawToken),
+            expiresAt:new Date(Date.now() + EMAIL_VERIFY_TTL_MS)
+        })
+
+        await sendEmail({
+            to:user.email,
+            subject:"verfiy your email",
+            text:`Your email verification token is ${rawToken}`,
+            html:`<p>Your email verification token is ${rawToken} </p>`
+        })
+}
+
+const verifyEmail = async (rawToken) => {
+
+    const record = await findTokenByHash(hashOtp(rawToken),"EMAIL_VERIFY");
+    if(!record){
+        throw new ApiError(400,"Invalid  or  Expired Token")
+    }
+    const [,updateUser] =await prisma.$transaction([
+        prisma.verificationToken.update({
+            where:{id:record.id},
+            data:{usedAt:new Date()}
+        }),
+        prisma.user.update({
+            where:{id:record.userId},
+            data:{isEmailVerified:true},
+            select:{id:true,username:true,email:true,isEmailVerified:true}
+        })
+    ])
+
+    return updateUser
+}
+
+const forgotPassword = async (email) => {
+    const user= await findUserByEmail(email)
+    if(!user) return
+
+    await  invalidateUserTokens(user.id,"PASSWORD_RESET");
+    
+    const otp  = generateOtp()
+    
+    await createToken({
+        userId:user.id,
+        type:"PASSWORD_RESET",
+        tokenHash:hashOtp(otp),
+        expiresAt:new  Date(Date.now() + OTP_TTL_MS)
+    })
+
+    await sendEmail({
+        to:user.email,
+        subject:"Password reset otp",
+        text: `Your password reset OTP is ${otp}. It expires in 10 minutes.`,
+        html: `<p>Your password reset OTP is <b>${otp}</b>. It expires in 10 minutes.</p>`,
+    })
+}
+
+const resetPassword = async ({email,otp,newPassword}) => {
+    const user = await findUserByEmail(email);
+    if(!user) throw new ApiError(400,"Invalid email or OTP");
+
+    const record = await findLatestActiveToken(user.id,"PASSWORD_RESET");
+    if(!record) throw new ApiError(400,"Invalid or expired OTP");
+
+    if(record.attempts >= MAX_OTP_ATTEMPTS){
+        await  markTokenUsed(record.id);
+        throw new ApiError(429,"Too many wrong Attempts")
+    }
+    if(!verifyOtpHash(otp,record.tokenHash)){
+        await incrementsAttmepts(record.id)
+        throw new ApiError(400,"Invalid  or expired OTP")
+    }
+
+    const newPasswordHash = await hashPassword(newPassword);
+
+    await prisma.$transaction([
+    
+        prisma.verificationToken.update({
+        where:{id:record.id},
+        data:{usedAt:new Date()}
+        }),
+        prisma.user.update({
+            where:{id:user.id},
+            data:{passwordHash:newPasswordHash}
+        }),
+        prisma.session.updateMany({
+            where:{userId:user.id,revokedAt:null},
+            data:{revokedAt:new Date()}
+        })
+    ])
+}
+module.exports = {register , login,getMyProfile,refreshTokens,logout,sendVarifacationEmail,verifyEmail,forgotPassword,resetPassword}

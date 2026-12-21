@@ -47,10 +47,27 @@ const findUserById = async (id) => {
   });
 };
 
+const markEmailVerified = (id)=>{
+  return  prisma.user.update({
+    where:{id},
+    data:{isEmailVerified:true},
+    select:profileFields
+  })
+}
+
+const updateUserPassword= (id,passwordHash)=>{
+  return prisma.user.update({
+    where:{id},
+    data:{passwordHash},
+    select:{profileFields}
+  })
+}
 module.exports = {
   createUser,
   findUserByEmail,
   findUserByUsername,
   findUserById,
   profileFields,
+  updateUserPassword,
+  markEmailVerified
 };
