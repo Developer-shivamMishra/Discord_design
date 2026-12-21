@@ -1,5 +1,6 @@
 
-const { register, login, getMyProfile, refreshTokens, logout } = require("../services/auth.service");
+const { success } = require("zod");
+const { register, login, getMyProfile, refreshTokens, logout, sendVarifacationEmail, verifyEmail, forgotPassword, resetPassword } = require("../services/auth.service");
 const ApiError = require("../utils/ApiError");
 const { REFRESH_COOKIE_NAME, refreshTokenCookieOptions } = require("../utils/token");
 
@@ -88,7 +89,7 @@ const logoutController = async (req,res) => {
     if(!incomingRefreshToken){
         throw new ApiError(401,"Refresh token required")
     }
-    const {maaxAge,...clearCookieOptions} = refreshTokenCookieOptions
+    const {maxAge,...clearCookieOptions} = refreshTokenCookieOptions
     await logout(incomingRefreshToken)
     res.clearCookie(REFRESH_COOKIE_NAME,clearCookieOptions)
     res.status(200).json({
@@ -97,4 +98,44 @@ const logoutController = async (req,res) => {
     })
 }
 
-module.exports = {registerController,loginController , getMeController, refreshController, logoutController}
+const sendVerificationController = async (req,res) => {
+    await  sendVarifacationEmail(req.user.id);
+
+    return res.status(200).json({
+        success:true,
+        message:"Verification email sent"
+    })
+}
+
+const verifyEmailCotroller  = async (req,res) => {
+    const user = await  verifyEmail(req.body.token)
+
+    res.status(200).json({
+        success:true,
+        message:"Email verified successfully",
+        data:{user}
+    })
+}
+
+const forgotPasswordController =async (req,res) => {
+    await forgotPassword(req.body.email);
+
+    return res.status(200).json({
+        success:true,
+        message:"IF  that emal  exists,  a resent OTP has been sent"
+    })
+}
+
+const resetPasswordController =async (req,res) => {
+    await resetPassword(req.body);
+
+    const  {maxAge,...clearCookieOptions}= refreshTokenCookieOptions
+    res.clearCookie(REFRESH_COOKIE_NAME,clearCookieOptions)
+
+    return res.status(200).json({
+        success:true,
+        message:"Password reset successfully , please login again"
+    })
+}
+
+module.exports = {registerController,loginController , getMeController, refreshController, logoutController,sendVerificationController,verifyEmailCotroller,forgotPasswordController,resetPasswordController}

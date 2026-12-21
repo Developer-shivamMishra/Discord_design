@@ -336,3 +336,71 @@ Step 4 (Part 2) Interview Questions, Answers & Cross-Questions:
    A: Browsers identify cookies by the combination of name, domain, and path. Calling res.clearCookie("refreshToken") without the matching path ("/api/auth") fails silently because the browser treats "/" as a different cookie and keeps the old token. Making logout idempotent (succeeding and clearing the cookie even if the token is already expired or missing) guarantees users are never trapped in a broken logged-in state.
    Cross-Question: What happens to the user's still-valid 15-minute Access Token immediately after they click Logout?
    A: Because Access Tokens are stateless, it remains technically valid until its 15-minute expiry unless a token blocklist (e.g., in Redis) is checked. In practice, the frontend discards the Access Token from memory immediately on logout, and the revoked PostgreSQL session blocks any future /api/auth/refresh call.
+
+---
+
+### [ ] Step 5 (Part 1 — In Progress) — Email Verification, OTP Password Reset & PostgreSQL Transactions (feat/step-5-email-otp-google-oauth)
+
+What was built:
+- Installed nodemailer and google-auth-library, and added SMTP / OTP_SECRET / GOOGLE_CLIENT_ID env keys to .env.example.
+- Added PostgreSQL TokenType ENUM (EMAIL_VERIFY, PASSWORD_RESET) and VerificationToken model in backend/prisma/schema.prisma with a composite B-Tree index on (userId, type) and ON DELETE CASCADE foreign key to users.
+- Ran migration 20261221173542_add_verification_tokens/migration.sql.
+- Built Nodemailer SMTP config (backend/src/config/mailer.js), secure OTP/token generator with HMAC-SHA256 + timingSafeEqual (backend/src/utils/otp.js), and verification token DAO (backend/src/dao/varificationToken.dao.js).
+- Implemented and tested POST /api/auth/send-verification, POST /api/auth/verify-email, POST /api/auth/forgot-pass, and POST /api/auth/reset-pass using PostgreSQL ACID transactions (prisma.$transaction).
+
+Email Verification & OTP Password Reset Flows:
+
+    POST /api/auth/send-verification (protected by authMiddleware)
+      -> invalidates old unused EMAIL_VERIFY tokens for userId
+      -> generates random 64-char rawToken -> stores HMAC-SHA256 hash (24h TTL)
+      -> Nodemailer emails rawToken via SMTP (Ethereal in local dev)
+
+    POST /api/auth/verify-email
+      -> Zod checks token -> hashes incoming token -> looks up unused, unexpired EMAIL_VERIFY row
+      -> prisma.$transaction (all-or-nothing BEGIN ... COMMIT):
+           1. marks token usedAt = NOW() (single-use)
+           2. updates users.isEmailVerified = true
+
+    POST /api/auth/forgot-pass
+      -> Zod normalizes email -> looks up user
+      -> user missing? returns silent 200 (stops User Enumeration)
+      -> invalidates old unused PASSWORD_RESET OTPs -> generates 6-digit OTP via crypto.randomInt
+      -> stores HMAC-SHA256 hash (10m TTL, attempts = 0) -> Nodemailer emails OTP
+
+    POST /api/auth/reset-pass
+      -> Zod validates email, 6-digit otp, newPassword
+      -> loads latest active PASSWORD_RESET row (hits composite index userId, type)
+      -> attempts >= 5? invalidates OTP & throws 429 Too Many Requests
+      -> wrong OTP? atomic SQL attempts = attempts + 1 & throws 400
+      -> right OTP? prisma.$transaction (all-or-nothing BEGIN ... COMMIT):
+           1. marks OTP usedAt = NOW()
+           2. updates users.passwordHash with new bcrypt hash
+           3. sets revokedAt = NOW() on ALL active sessions (forces stolen devices out)
+
+Key PostgreSQL & Security Concepts Learned:
+1. PostgreSQL ENUM Type: CREATE TYPE "TokenType" AS ENUM ('EMAIL_VERIFY', 'PASSWORD_RESET') restricts column values inside PostgreSQL itself so typos or invalid types are rejected at the database layer.
+2. Composite B-Tree Index & Leftmost Prefix Rule: CREATE INDEX on (userId, type) sorts first by userId and then by type, accelerating WHERE userId = X AND type = Y as well as WHERE userId = X, while skipping userId (WHERE type = Y alone) cannot use the index effectively.
+3. Table Normalization: Keeping one-time tokens in a dedicated verification_tokens table avoids polluting every row in the users table with nullable OTP/expiry/attempt columns.
+4. Atomic Counters & Transactions: Prisma increment: 1 compiles to atomic SQL (SET attempts = attempts + 1), preventing lost updates under concurrent guesses; prisma.$transaction wraps multi-table writes in BEGIN/COMMIT so partial failures roll back completely.
+
+Step 5 (Part 1) Interview Questions, Answers & Cross-Questions:
+
+1. Q: What is a Composite Index in PostgreSQL, and what is the Leftmost Prefix Rule?
+   A: A composite index is a single B-Tree index built across multiple columns in a specific order, such as (userId, type). Because PostgreSQL sorts entries first by userId and then by type inside each userId, queries filtering on (userId AND type) or just (userId) use the index efficiently, whereas queries filtering only on the trailing column (type) cannot jump directly into the tree.
+   Cross-Question: In what order should you place columns in a composite index (equality vs range columns)?
+   A: Always put equality columns (like userId = X, channelId = X) before range/sort columns (like createdAt < Y or ORDER BY createdAt DESC). Equality narrows the search to one contiguous slice of the B-Tree, so PostgreSQL can read the range or sorted order straight off the index.
+
+2. Q: Why did we hash a 6-digit OTP using HMAC-SHA256 with a server secret (OTP_SECRET) instead of plain SHA-256?
+   A: A 6-digit OTP has only 1,000,000 possible values (000000 to 999999). With plain SHA-256, an attacker who leaks the database can compute all 1,000,000 hashes in under a second and recover every active OTP. HMAC-SHA256 mixes in a server-side secret key (OTP_SECRET) that is not stored in PostgreSQL, so leaked hashes cannot be reversed without also compromising the application server.
+   Cross-Question: Why do we compare OTP hashes with crypto.timingSafeEqual instead of ===?
+   A: Standard === stops comparing at the first mismatched byte, leaking tiny timing differences that can enable timing side-channel attacks; timingSafeEqual always inspects every byte in constant time.
+
+3. Q: Why wrap the password reset flow (mark OTP used, update passwordHash, revoke all sessions) inside prisma.$transaction?
+   A: Without a transaction, each query commits independently — a failure halfway through could burn the OTP without updating the password, or update the password while leaving an attacker's existing refresh sessions active. Wrapping all three inside one ACID transaction guarantees all-or-nothing execution (COMMIT if all succeed, ROLLBACK if any fails).
+   Cross-Question: Why do we revoke ALL active sessions in PostgreSQL immediately after a password reset?
+   A: Password resets frequently happen after suspected account compromise. Revoking every active refresh session forces all devices (including any attacker session) to re-authenticate with the new password.
+
+4. Q: Why does POST /api/auth/forgot-pass return the same 200 message whether the email exists or not, and why store attempts in PostgreSQL with an atomic increment?
+   A: Returning 404 for unknown emails lets attackers enumerate valid user accounts; a uniform 200 response hides whether an email is registered. Storing attempts with atomic SQL (attempts = attempts + 1) guarantees concurrent requests cannot bypass the 5-guess limit due to read-modify-write race conditions.
+   Cross-Question: Why use crypto.randomInt instead of Math.random() when generating OTPs?
+   A: Math.random() is a non-cryptographic pseudo-random generator whose output can be predicted from observed state; crypto.randomInt draws entropy from the operating system's cryptographically secure random number generator (CSPRNG).
