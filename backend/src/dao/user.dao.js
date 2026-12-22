@@ -59,7 +59,27 @@ const updateUserPassword= (id,passwordHash)=>{
   return prisma.user.update({
     where:{id},
     data:{passwordHash},
-    select:{profileFields}
+    select:profileFields
+  })
+}
+
+const findUserByGoogleId = (googleId)=>{
+  return prisma.user.findUnique({
+    where:{googleId},select:profileFields
+  })
+}
+
+const  linkGoogleAccount = (id,googleId,avatarUrl)=>{
+  return prisma.user.update({
+    where:{id},data:{googleId,isEmailVerified:true,avatarUrl},
+    select:profileFields
+  })
+}
+
+const createGoogleUser= ({username,email,googleId,avatarUrl})=>{
+  return  prisma.user.create({
+    data:{username,email,googleId,avatarUrl,isEmailVerified:true},
+    select:profileFields
   })
 }
 module.exports = {
@@ -69,5 +89,8 @@ module.exports = {
   findUserById,
   profileFields,
   updateUserPassword,
-  markEmailVerified
+  markEmailVerified,
+  findUserByGoogleId,
+  linkGoogleAccount,
+  createGoogleUser
 };

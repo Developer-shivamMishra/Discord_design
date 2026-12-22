@@ -20,7 +20,7 @@ A real-time gaming community and communication platform built to practice produc
 - [x] Step 2: Express Core Middlewares & Centralized Error Handling (feat/step-2-express-middlewares-errors)
 - [x] Step 3: PostgreSQL 101, Docker Compose (Postgres + Redis), & Prisma ORM Setup (feat/step-3-postgres-docker-prisma)
 - [x] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions (feat/step-4-auth-jwt-sessions)
-- [ ] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0
+- [x] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0 (feat/step-5-email-otp-google-oauth)
 - [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (RBAC Permissions)
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
@@ -339,7 +339,7 @@ Step 4 (Part 2) Interview Questions, Answers & Cross-Questions:
 
 ---
 
-### [ ] Step 5 (Part 1 — In Progress) — Email Verification, OTP Password Reset & PostgreSQL Transactions (feat/step-5-email-otp-google-oauth)
+### [x] Step 5 (Part 1) — Email Verification, OTP Password Reset & PostgreSQL Transactions (feat/step-5-email-otp-google-oauth)
 
 What was built:
 - Installed nodemailer and google-auth-library, and added SMTP / OTP_SECRET / GOOGLE_CLIENT_ID env keys to .env.example.
@@ -404,3 +404,45 @@ Step 5 (Part 1) Interview Questions, Answers & Cross-Questions:
    A: Returning 404 for unknown emails lets attackers enumerate valid user accounts; a uniform 200 response hides whether an email is registered. Storing attempts with atomic SQL (attempts = attempts + 1) guarantees concurrent requests cannot bypass the 5-guess limit due to read-modify-write race conditions.
    Cross-Question: Why use crypto.randomInt instead of Math.random() when generating OTPs?
    A: Math.random() is a non-cryptographic pseudo-random generator whose output can be predicted from observed state; crypto.randomInt draws entropy from the operating system's cryptographically secure random number generator (CSPRNG).
+
+---
+
+### [x] Step 5 (Part 2 — Completed) — Google OAuth 2.0 (feat/step-5-email-otp-google-oauth)
+
+What was built:
+- Created backend/src/config/google.js using google-auth-library (OAuth2Client) to verify Google ID tokens with audience validation against GOOGLE_CLIENT_ID.
+- Added googleSchema in backend/src/validators/auth.validator.js.
+- Added findUserByGoogleId, linkGoogleAccount, and createGoogleUser in backend/src/dao/user.dao.js (passwordHash remains NULL and isEmailVerified is true for Google accounts).
+- Implemented 3-case googleAuth in backend/src/services/auth.service.js (returning Google user, linking existing email/password account without duplicates, or creating a new user with a collision-safe username).
+- Added googleController and POST /api/auth/google, tested live with a real Google ID token from OAuth 2.0 Playground.
+
+Google OAuth 2.0 Flow:
+
+    Client (React / OAuth Playground)
+      -> User authenticates with Google -> receives signed id_token (JWT)
+      -> POST /api/auth/google { idToken }
+      -> validate(googleSchema) -> googleController -> auth.service.googleAuth
+      -> verifyGoogleIdToken(idToken) (verifies Google signature, expiry, and audience === GOOGLE_CLIENT_ID)
+      -> verifies payload.email_verified === true
+      -> Case 1: findUserByGoogleId(sub) -> found -> log in
+      -> Case 2: findUserByEmail(email) -> found -> linkGoogleAccount() (no duplicate account)
+      -> Case 3: not found -> generate unique username -> createGoogleUser() (passwordHash = NULL)
+      -> createSession() + sign our own Access JWT (15m) & HttpOnly Refresh JWT (7d)
+      -> returns 200 JSON { user, accessToken } + HttpOnly refreshToken cookie
+
+Step 5 (Part 2) Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why must the backend verify Google's id_token with audience set to GOOGLE_CLIENT_ID instead of trusting email and googleId sent directly from the frontend?
+   A: Any client can forge plain JSON fields like { email: "admin@gmail.com" } in Postman or curl. Calling verifyIdToken verifies Google's cryptographic signature, checks expiration, and ensures the token's aud claim matches our GOOGLE_CLIENT_ID so tokens issued for a different app cannot be replayed against our backend.
+   Cross-Question: Why store Google's sub claim as googleId instead of matching returning users solely by email?
+   A: A user can change their email address inside Google, while the sub (subject) claim is a permanent, immutable identifier assigned by Google to that account.
+
+2. Q: How does the backend safely handle returning Google users, existing email/password users, and brand-new Google users without creating duplicate rows?
+   A: First it looks up the user by googleId (returning user). If not found, it checks by email — if an email/password account exists, it links googleId to that row instead of failing on the UNIQUE email constraint or creating a duplicate (and preserves any existing custom avatar). Only if neither exists does it insert a new row with passwordHash = NULL and isEmailVerified = true.
+   Cross-Question: Why verify payload.email_verified === true before linking an existing email/password account?
+   A: If an identity provider has not verified that the user owns the email address, an attacker could create an account claiming a victim's email and hijack the victim's existing account through automatic email linking.
+
+3. Q: What is the difference between an OAuth Authorization Code, an OAuth Access Token, and an OpenID Connect ID Token (id_token)?
+   A: The Authorization Code is a short-lived one-time code exchanged by a client/server for tokens. The Access Token authorizes calling the provider's APIs (for example, reading Google Drive or Calendar). The ID Token (JWT) is OpenID Connect's proof of identity — it tells our app who the user is (sub, email, name, picture).
+   Cross-Question: Why issue our own Access/Refresh JWTs and PostgreSQL Session row after verifying Google's token instead of reusing Google's id_token on every API request?
+   A: Google's id_token typically expires in about 1 hour, cannot be customized with our app's sessionId/revocation rules, and ties every endpoint to Google's token lifecycle. Issuing our own tokens backed by PostgreSQL sessions gives uniform auth, refresh rotation, and instant logout across email/password and Google logins.
