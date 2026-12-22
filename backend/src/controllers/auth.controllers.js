@@ -1,6 +1,6 @@
 
 const { success } = require("zod");
-const { register, login, getMyProfile, refreshTokens, logout, sendVarifacationEmail, verifyEmail, forgotPassword, resetPassword } = require("../services/auth.service");
+const { register, login, getMyProfile, refreshTokens, logout, sendVarifacationEmail, verifyEmail, forgotPassword, resetPassword, googleAuth } = require("../services/auth.service");
 const ApiError = require("../utils/ApiError");
 const { REFRESH_COOKIE_NAME, refreshTokenCookieOptions } = require("../utils/token");
 
@@ -138,4 +138,22 @@ const resetPasswordController =async (req,res) => {
     })
 }
 
-module.exports = {registerController,loginController , getMeController, refreshController, logoutController,sendVerificationController,verifyEmailCotroller,forgotPasswordController,resetPasswordController}
+const googleController = async (req,res) => {
+    const userAgent = req.get("user-agent") || null
+    const ipAddress = req.ip || null
+    
+    const {user,accessToken,refreshToken} = await googleAuth({
+        idToken:req.body.idToken,
+        userAgent,
+        ipAddress
+    })
+
+    res.cookie(REFRESH_COOKIE_NAME,refreshToken,refreshTokenCookieOptions);
+    return res.status(200).json({
+        success:true,
+        message:"Google login successfully",
+        data:{user,accessToken}
+    })
+}
+
+module.exports = {registerController,loginController , getMeController, refreshController, logoutController,sendVerificationController,verifyEmailCotroller,forgotPasswordController,resetPasswordController,googleController}

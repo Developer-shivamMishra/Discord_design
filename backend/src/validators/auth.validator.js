@@ -30,6 +30,9 @@ const  resetPasswordSchema = z.object({
     newPassword : z.string().min(8,"password must be atleat 8 characters").max(100,"password is  too long")
 })
 
+const googleSchema= z.object({
+    idToken  : z.string().trim().min(1,"Google  ID  Token is required")
+})
 module.exports = {
-    registerSchema,loginSchema,verifyEmailShema,forgotPasowordSchema,resetPasswordSchema
+    registerSchema,loginSchema,verifyEmailShema,forgotPasowordSchema,resetPasswordSchema,googleSchema
 }
