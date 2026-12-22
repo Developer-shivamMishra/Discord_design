@@ -7,6 +7,7 @@ const {errorHanlder,notFoundHandler} = require("./middlewares/error.middleware")
 const { prisma } = require("./config/db")
 const authRouter = require("./routes/auth.routes")
 const userRouter = require("./routes/user.route")
+const { ServerRouter } = require("./routes/server.route")
 
 
 
@@ -36,6 +37,7 @@ app.get('/api/health', async(req, res) => {
 
 app.use('/api/auth',authRouter)
 app.use('/api/user',userRouter)
+app.use("/api/server",ServerRouter)
 app.use(notFoundHandler)
 app.use(errorHanlder)
 

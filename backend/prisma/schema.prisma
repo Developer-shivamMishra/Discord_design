@@ -14,56 +14,82 @@ datasource db {
 }
 
 model User {
-  id               String   @id @default(uuid())
-  username         String   @unique
-  email            String   @unique
-  passwordHash     String?
-  googleId         String?  @unique
-  avatarUrl        String?
-  bio              String?
-  isEmailVerified  Boolean  @default(false)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  sessions         Session[]
+  id                 String              @id @default(uuid())
+  username           String              @unique
+  email              String              @unique
+  passwordHash       String?
+  googleId           String?             @unique
+  avatarUrl          String?
+  bio                String?
+  isEmailVerified    Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  sessions           Session[]
   verificationTokens VerificationToken[]
+  ownedServers       Server[]
+  memberships        ServerMember[]
 
   @@map("users")
 }
 
-model Session{
-  id                 String       @id @default(uuid())
-  userId             String        
-  refreshTokenHash   String       @unique
-  userAgent          String?       
-  ipAddress           String?
-  expiresAt          DateTime
-  revokedAt          DateTime?
-  createdAt          DateTime    @default(now())
+model Session {
+  id               String    @id @default(uuid())
+  userId           String
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
 
-  user User @relation(fields : [userId], references : [id], onDelete : Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("sessions")
-
 }
 
-enum TokenType{
+enum TokenType {
   EMAIL_VERIFY
   PASSWORD_RESET
 }
 
-model VerificationToken{
-  id        String      @id @default(uuid())
-  userId    String      
+model VerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
   type      TokenType
-  tokenHash String      @unique
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  attempts  Int        @default(0)
-  createdAt DateTime    @default(now())
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now())
 
-  user User @relation(fields: [userId], references:[id],onDelete:Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId,type])
+  @@index([userId, type])
   @@map("verification_tokens")
+}
+
+model Server {
+  id      String @id @default(uuid())
+  name    String
+  ownerId String
+
+  owner   User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  members ServerMember[]
+
+  @@index([ownerId])
+  @@map("servers")
+}
+
+model ServerMember {
+  serverId String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, userId])
+  @@index([userId])
+  @@map("server_members")
 }

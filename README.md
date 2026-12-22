@@ -22,6 +22,8 @@ A real-time gaming community and communication platform built to practice produc
 - [x] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions (feat/step-4-auth-jwt-sessions)
 - [x] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0 (feat/step-5-email-otp-google-oauth)
 - [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (RBAC Permissions)
+  - [x] Step 6.1 — Server and membership database design
+  - [x] Step 6.2 — Generate, inspect and apply the PostgreSQL migration
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
@@ -446,3 +448,78 @@ Step 5 (Part 2) Interview Questions, Answers & Cross-Questions:
    A: The Authorization Code is a short-lived one-time code exchanged by a client/server for tokens. The Access Token authorizes calling the provider's APIs (for example, reading Google Drive or Calendar). The ID Token (JWT) is OpenID Connect's proof of identity — it tells our app who the user is (sub, email, name, picture).
    Cross-Question: Why issue our own Access/Refresh JWTs and PostgreSQL Session row after verifying Google's token instead of reusing Google's id_token on every API request?
    A: Google's id_token typically expires in about 1 hour, cannot be customized with our app's sessionId/revocation rules, and ties every endpoint to Google's token lifecycle. Issuing our own tokens backed by PostgreSQL sessions gives uniform auth, refresh rotation, and instant logout across email/password and Google logins.
+
+---
+
+### [x] Step 6.1 — Server and Membership Database Design
+
+What was built:
+- Added Server and ServerMember to the Prisma schema and connected both models to User.
+- Defined one owner per server and allowed users to join multiple servers.
+- Added a composite primary key to prevent duplicate memberships and indexes for finding servers a user owns or has joined.
+- Validated the schema and tested the relationships with temporary PostgreSQL tables before applying the permanent migration in Step 6.2.
+
+Server Ownership & Membership Flow:
+
+    Rahul creates Valorant India
+      -> The server records Rahul as its owner
+      -> A separate membership records when Rahul joined
+      -> Rahul joins Aman's Coding Club and gains a second membership
+      -> Rahul now owns one server and belongs to two
+
+Key Engineering Concepts Learned:
+1. One-to-Many Relationships: A user can own several servers. Each server stores its owner's user ID.
+2. Many-to-Many Relationships: The ServerMember junction table connects users to servers and records when each member joined.
+3. Referential Integrity: Foreign keys ensure that every membership refers to an existing user and server.
+4. Deletion Rules: PostgreSQL blocks deletion of an account that still owns a server. Deleting a server removes its memberships and leaves the user accounts intact.
+
+Step 6.1 Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why store ownership and membership separately?
+   A: Ownership identifies who controls a server. Membership records everyone who belongs to it, including the owner.
+   Cross-Question: Does creating a server automatically make its owner a member?
+   A: No. The application must create both records in one transaction so they succeed or fail together.
+
+2. Q: How does a composite primary key prevent duplicate memberships?
+   A: Each combination of server ID and user ID can appear only once. A user can still join other servers, and other users can join the same server.
+   Cross-Question: Why add a separate index on the user ID?
+   A: The primary key index starts with the server ID, which helps list members of one server. The user ID index helps find all servers one person has joined.
+
+3. Q: What happens when a server owner wants to delete their account?
+   A: The owner must transfer ownership or delete the server first. This protects the community from accidental deletion.
+   Cross-Question: What happens when a regular member leaves?
+   A: Removing their membership leaves the server, the user's account and all other memberships intact.
+
+---
+
+### [x] Step 6.2 — PostgreSQL Migration for Servers and Memberships
+
+What was built:
+- Generated and reviewed the fourth Prisma migration before applying it to the local development database.
+- Created the servers and server_members tables with two primary keys, three foreign keys and two additional indexes.
+- Verified the table definitions in PostgreSQL and read both empty tables through Prisma Client.
+
+Migration Flow:
+
+    Prisma compares the model definitions with the migration history
+      -> Generates a SQL migration for review
+      -> Applies the reviewed changes to PostgreSQL
+      -> Records the migration in the database
+      -> The application can query the new tables using an updated Prisma Client
+
+Key Engineering Concepts Learned:
+1. Migration History: Each migration records a database change so other environments can apply the same changes in order.
+2. Shadow Database: Prisma replays migrations in a separate database during development to detect unexpected schema changes.
+3. Verification: Migration history shows which changes ran. PostgreSQL table descriptions show the columns, indexes and constraints that exist.
+
+Step 6.2 Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why review a migration before applying it?
+   A: Reviewing the SQL helps catch unintended changes such as dropping a table or removing a column that contains data.
+   Cross-Question: What changed in the existing users table?
+   A: No columns changed. The new tables store the foreign keys that reference users.
+
+2. Q: Why are the new tables empty after a successful migration?
+   A: This migration created the table structures and rules. It contained no instructions to insert rows.
+   Cross-Question: How will the first membership be created?
+   A: The create-server API will save the server and its owner's membership in a single transaction.
