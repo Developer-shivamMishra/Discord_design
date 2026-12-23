@@ -21,11 +21,11 @@ A real-time gaming community and communication platform built to practice produc
 - [x] Step 3: PostgreSQL 101, Docker Compose (Postgres + Redis), & Prisma ORM Setup (feat/step-3-postgres-docker-prisma)
 - [x] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions (feat/step-4-auth-jwt-sessions)
 - [x] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0 (feat/step-5-email-otp-google-oauth)
-- [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (RBAC Permissions)
+- [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (feat/step-6-servers-invites-rbac)
   - [x] Step 6.1 — Server and membership database design
   - [x] Step 6.2 — Generate, inspect and apply the PostgreSQL migration
-  - [x] Step 6.3 — Server CRUD, membership queries and owner-only updates and deletion (codex/step-6-server-crud)
-  - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code (feat/step-6-server-invites)
+  - [x] Step 6.3 — Server CRUD, membership queries and owner-only updates and deletion
+  - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
@@ -528,7 +528,7 @@ Step 6.2 Interview Questions, Answers & Cross-Questions:
 
 ---
 
-### [x] Step 6.3 & 6.4 — Server CRUD, Invitations, Revocation & Joining by Invite Code (feat/step-6-server-invites)
+### [x] Step 6.3 & 6.4 — Server CRUD, Invitations, Revocation & Joining by Invite Code (feat/step-6-servers-invites-rbac)
 
 What was built:
 - Built Server CRUD across all layers (POST /api/server, GET /api/server, GET /api/server/:id, PATCH /api/server/:id, DELETE /api/server/:id) with automatic owner membership creation, member-scoped visibility, and owner-only update/delete enforcement.
