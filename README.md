@@ -24,6 +24,8 @@ A real-time gaming community and communication platform built to practice produc
 - [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (RBAC Permissions)
   - [x] Step 6.1 — Server and membership database design
   - [x] Step 6.2 — Generate, inspect and apply the PostgreSQL migration
+  - [x] Step 6.3 — Server CRUD, membership queries and owner-only updates and deletion (codex/step-6-server-crud)
+  - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code (feat/step-6-server-invites)
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
@@ -523,3 +525,58 @@ Step 6.2 Interview Questions, Answers & Cross-Questions:
    A: This migration created the table structures and rules. It contained no instructions to insert rows.
    Cross-Question: How will the first membership be created?
    A: The create-server API will save the server and its owner's membership in a single transaction.
+
+---
+
+### [x] Step 6.3 & 6.4 — Server CRUD, Invitations, Revocation & Joining by Invite Code (feat/step-6-server-invites)
+
+What was built:
+- Built Server CRUD across all layers (POST /api/server, GET /api/server, GET /api/server/:id, PATCH /api/server/:id, DELETE /api/server/:id) with automatic owner membership creation, member-scoped visibility, and owner-only update/delete enforcement.
+- Added the ServerInvite model to backend/prisma/schema.prisma (unique code, maxUses, uses counter, expiresAt, soft-revocation revokedAt, ON DELETE CASCADE foreign keys to servers and users) and applied migrations 20261223095057_add_server_invites and 20261223104146_fix_invite_uses_column.
+- Built Zod validation (backend/src/validators/invite.validator.js), invite DAO (backend/src/dao/invite.dao.js), invite service (backend/src/services/invite.service.js), invite controller (backend/src/controllers/invite.controller.js), and routes (POST/GET /api/server/:id/invites, GET/DELETE /api/invite/:code, POST /api/invite/:code/join).
+
+Server & Invite Lifecycle Flow:
+
+    POST /api/server { name }
+      -> creates Server + inserts Owner into server_members atomically (nested Prisma write)
+
+    POST /api/server/:id/invites { maxUses, expiresInHours }
+      -> verifies requester is server owner (403 if not)
+      -> generates URL-safe code via crypto.randomBytes(8).toString("base64url")
+      -> inserts into server_invites (retries on P2002 unique code collision)
+
+    GET /api/invite/:code (public preview — no auth required)
+      -> computes derived status (REVOKED -> EXPIRED -> EXHAUSTED -> ACTIVE)
+      -> not ACTIVE? returns 410 Gone
+      -> returns server name, server id, expiresAt, and live memberCount
+
+    POST /api/invite/:code/join (authenticated)
+      -> verifies invite exists (404) and derived status === ACTIVE (410)
+      -> checks composite primary key (serverId, userId) -> already member? 409 Conflict
+      -> increments uses + inserts row into server_members
+
+    DELETE /api/invite/:code (owner only)
+      -> stamps revokedAt = NOW() so code immediately transitions to REVOKED (410)
+
+Key PostgreSQL & Backend Engineering Concepts Learned:
+1. Avoiding N+1 Queries with SQL Aggregation (_count): Fetching servers alongside _count: { select: { members: true } } computes member counts inside one SQL query instead of running a separate COUNT query per server.
+2. Derived State vs Stored Status Column: Computing invite status dynamically from revokedAt, expiresAt <= NOW(), and uses >= maxUses avoids stale database state (for example, an invite expiring at midnight immediately becomes EXPIRED without needing a cron job to flip a status column).
+3. Collision-Safe Random Codes & P2002 Retries: Generating cryptographic base64url codes and catching PostgreSQL unique constraint violations (P2002) avoids check-then-insert race conditions.
+4. Composite Primary Key Lookups: Querying serverId_userId directly hits PostgreSQL's B-Tree composite primary key index on server_members in O(log n).
+
+Step 6.3 & 6.4 Interview Questions, Answers & Cross-Questions:
+
+1. Q: What is the N+1 Query Problem when listing a user's servers with member counts, and how did we avoid it?
+   A: The N+1 problem happens when an API runs 1 query to fetch N servers and then runs N separate queries in a loop to count members for each server (101 queries for 100 servers). Using Prisma's _count relation aggregation pushes the count into PostgreSQL as a single aggregated/subquery SELECT, returning all servers and their member counts in 1 round-trip.
+   Cross-Question: Why must creating a Server and inserting the owner's ServerMember row succeed atomically?
+   A: Because every member-scoped query (like GET /api/server and GET /api/server/:id) filters by server_members. If the server row succeeded while the membership insert failed, the owner would own a ghost server they could not even view or manage.
+
+2. Q: Why derive invite status (ACTIVE, EXPIRED, EXHAUSTED, REVOKED) dynamically from timestamps and counters instead of storing a status column in PostgreSQL?
+   A: Time-based expiration (expiresAt <= NOW()) happens continuously without any database write occurring at the exact millisecond an invite expires. Storing a static status column creates a dual source of truth that goes stale unless background jobs constantly sweep the table; computing status from revokedAt, expiresAt, and uses >= maxUses is always 100% accurate in real time.
+   Cross-Question: Why return 404 Not Found (instead of 403 Forbidden) when a non-member requests GET /api/server/:id, and why return 410 Gone on dead invites?
+   A: Returning 403 confirms to outsiders that a private server ID exists (resource enumeration/existence leakage), whereas 404 hides private servers completely (the same pattern GitHub uses for private repositories). For public invite links, 410 Gone specifically tells the client the invite once existed at that URL and has permanently expired, exhausted its uses, or been revoked.
+
+3. Q: Why catch Prisma's P2002 unique constraint error when generating invite codes instead of checking findUnique before create?
+   A: Checking findUnique before create suffers from a TOCTOU (Time-of-Check to Time-of-Use) race condition: two concurrent requests could both see a code as unused and one would still crash on INSERT. Letting PostgreSQL's UNIQUE index enforce uniqueness directly and retrying on P2002 is faster (saves an extra SELECT on 99.9999% of requests) and concurrency-safe.
+   Cross-Question: Why soft-revoke invites by stamping revokedAt = NOW() instead of deleting the row with DELETE?
+   A: Soft revocation preserves the audit trail for server owners (who created the invite, how many members joined through it, and when it was revoked) and allows returning a clear 410 Gone ("invite expired/revoked") rather than an ambiguous 404.

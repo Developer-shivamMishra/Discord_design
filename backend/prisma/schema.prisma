@@ -28,6 +28,7 @@ model User {
   verificationTokens VerificationToken[]
   ownedServers       Server[]
   memberships        ServerMember[]
+  createInvites      ServerInvite[]
 
   @@map("users")
 }
@@ -76,6 +77,7 @@ model Server {
 
   owner   User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   members ServerMember[]
+  invites ServerInvite[]
 
   @@index([ownerId])
   @@map("servers")
@@ -92,4 +94,23 @@ model ServerMember {
   @@id([serverId, userId])
   @@index([userId])
   @@map("server_members")
+}
+
+model ServerInvite {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  serverId    String
+  createdById String
+  maxUses     Int?
+  uses       Int       @default(0)
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  server    Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  createdBy User   @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
+  @@index([createdById])
+  @@map("server_invites")
 }

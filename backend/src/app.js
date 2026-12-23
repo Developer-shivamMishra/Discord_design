@@ -8,6 +8,7 @@ const { prisma } = require("./config/db")
 const authRouter = require("./routes/auth.routes")
 const userRouter = require("./routes/user.route")
 const { ServerRouter } = require("./routes/server.route")
+const inviteRouter = require("./routes/invite.route")
 
 
 
@@ -38,6 +39,7 @@ app.get('/api/health', async(req, res) => {
 app.use('/api/auth',authRouter)
 app.use('/api/user',userRouter)
 app.use("/api/server",ServerRouter)
+app.use("/api/invite",inviteRouter)
 app.use(notFoundHandler)
 app.use(errorHanlder)
 
