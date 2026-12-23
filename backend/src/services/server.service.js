@@ -1,4 +1,4 @@
-const { createServer, findServersByUserId, findServerById, updateServerById } = require("../dao/server.dao");
+const { createServer, findServersByUserId, findServerById, updateServerById, deleteServerById } = require("../dao/server.dao");
 const ApiError = require("../utils/ApiError");
 
 const  createNewServer =   async ({name,userId}) => {
