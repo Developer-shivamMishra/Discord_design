@@ -29,6 +29,9 @@ model User {
   ownedServers       Server[]
   memberships        ServerMember[]
   createInvites      ServerInvite[]
+  
+  bans               ServerBan[]   @relation("BannedUser") 
+  issuedBans         ServerBan[]   @relation("BannedBy") 
 
   @@map("users")
 }
@@ -78,6 +81,8 @@ model Server {
   owner   User           @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   members ServerMember[]
   invites ServerInvite[]
+  roles   ServerRole[]
+  bans    ServerBan[]
 
   @@index([ownerId])
   @@map("servers")
@@ -87,6 +92,7 @@ model ServerMember {
   serverId String
   userId   String
   joinedAt DateTime @default(now())
+  roles    ServerMemberRole[]
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -113,4 +119,50 @@ model ServerInvite {
   @@index([serverId])
   @@index([createdById])
   @@map("server_invites")
+}
+
+model ServerRole{
+  id          String        @id @default(uuid())
+  serverId    String
+  name        String
+  permissions String[]
+  isDefault   Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  server  Server   @relation(fields:[serverId],references:[id],onDelete:Cascade)
+  members  ServerMemberRole[]
+
+  @@unique([serverId,name])
+  @@index([serverId])
+  @@map("server_roles")
+}
+
+model ServerMemberRole{
+  serverId      String
+  userId        String
+  roleId        String
+
+  member  ServerMember @relation(fields:[serverId,userId],references:[serverId,userId],onDelete:Cascade)
+  role    ServerRole   @relation(fields:[roleId],references:[id],onDelete:Cascade)
+
+  @@id([serverId,userId,roleId])
+  @@index([roleId])
+  @@map("server_member_roles")
+}
+
+model ServerBan{
+
+  serverId      String
+  userId        String
+  bannedById    String
+  reason        String?
+  createdAt     DateTime  @default(now())
+
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  user     User   @relation("BannedUser", fields: [userId], references: [id], onDelete: Cascade)
+  bannedBy User   @relation("BannedBy", fields: [bannedById], references: [id], onDelete: Cascade)
+
+  @@id([serverId, userId])
+  @@index([userId])
+  @@map("server_bans")
 }

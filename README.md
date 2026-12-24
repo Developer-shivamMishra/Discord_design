@@ -21,11 +21,13 @@ A real-time gaming community and communication platform built to practice produc
 - [x] Step 3: PostgreSQL 101, Docker Compose (Postgres + Redis), & Prisma ORM Setup (feat/step-3-postgres-docker-prisma)
 - [x] Step 4: Auth & User Management — Register, Login, JWT Access/Refresh Rotation & Sessions (feat/step-4-auth-jwt-sessions)
 - [x] Step 5: Email Verification, OTP Password Reset (Nodemailer) & Google OAuth 2.0 (feat/step-5-email-otp-google-oauth)
-- [ ] Step 6: Servers, Invites, Membership & Role-Based Access Control (feat/step-6-servers-invites-rbac)
+- [x] Step 6: Servers, Invites, Membership & Role-Based Access Control (feat/step-6-servers-invites-rbac)
   - [x] Step 6.1 — Server and membership database design
   - [x] Step 6.2 — Generate, inspect and apply the PostgreSQL migration
   - [x] Step 6.3 — Server CRUD, membership queries and owner-only updates and deletion
   - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code
+  - [x] Step 6.5 — Server member listing and leave-server guardrails
+  - [x] Step 6.6 — Custom roles, PostgreSQL TEXT[] RBAC middleware, kick, ban and unban
 - [ ] Step 7: Channels, Categories & Channel-Level Permissions
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
@@ -580,3 +582,64 @@ Step 6.3 & 6.4 Interview Questions, Answers & Cross-Questions:
    A: Checking findUnique before create suffers from a TOCTOU (Time-of-Check to Time-of-Use) race condition: two concurrent requests could both see a code as unused and one would still crash on INSERT. Letting PostgreSQL's UNIQUE index enforce uniqueness directly and retrying on P2002 is faster (saves an extra SELECT on 99.9999% of requests) and concurrency-safe.
    Cross-Question: Why soft-revoke invites by stamping revokedAt = NOW() instead of deleting the row with DELETE?
    A: Soft revocation preserves the audit trail for server owners (who created the invite, how many members joined through it, and when it was revoked) and allows returning a clear 410 Gone ("invite expired/revoked") rather than an ambiguous 404.
+
+---
+
+### [x] Step 6.5 & 6.6 — Membership, Custom Roles, RBAC Permissions & Moderation (feat/step-6-servers-invites-rbac)
+
+What was built:
+- Added GET /api/server/:id/members (public member list hiding private emails and password hashes) and POST /api/server/:id/leave (blocking the server owner from leaving without transferring ownership or deleting the server).
+- Added ServerRole, ServerMemberRole, and ServerBan models to backend/prisma/schema.prisma and applied migration 20261224173407_add_roles_and_bans/migration.sql.
+- Created single-source-of-truth permissions constants (backend/src/constants/permissions.js) and Zod validation against allowed permissions (backend/src/validators/role.validators.js).
+- Built reusable RBAC middleware factory requirePermission(permission) (backend/src/middlewares/permissions.middlware.js) querying member ownership, default roles, and assigned roles in one database call via composite primary key serverId_userId.
+- Built Role CRUD and assignment endpoints (POST/GET/DELETE /api/server/:id/roles and POST/DELETE /api/server/:id/members/:userId/roles/:roleId).
+- Built Kick, Ban, Unban, and List Bans endpoints (DELETE /api/server/:id/members/:userId and POST/DELETE/GET /api/server/:id/bans) and blocked banned users inside POST /api/invite/:code/join.
+
+RBAC Authorization & Moderation Flow:
+
+    Protected Server Request (e.g. POST /api/server/:id/roles)
+      -> authMiddleware               (verifies Access JWT -> sets req.user)
+      -> requirePermission(PERMISSION)
+           1. Loads member + server.ownerId + default roles + assigned roles via serverId_userId
+           2. Not a member? -> 404 Not Found (hides private server existence)
+           3. Is server owner? -> next() (owner bypasses role checks)
+           4. Collects all permissions into a Set for O(1) lookup
+           5. Missing required permission? -> 403 Forbidden
+      -> validate(schema)             (checks req.body against allowed Zod rules)
+      -> Controller -> Service -> DAO -> PostgreSQL
+
+    Kick vs Ban Flow:
+      Kick -> deletes row from server_members (ON DELETE CASCADE clears server_member_roles)
+              user can rejoin later using a valid invite code
+      Ban  -> inserts row into server_bans (records bannedById + optional reason)
+              removes row from server_members if currently inside
+              joinServerByInvite checks server_bans -> 403 Forbidden until unbanned
+
+Key PostgreSQL & Backend Engineering Concepts Learned:
+1. PostgreSQL Native Array Column (TEXT[]): server_roles.permissions stores allowed permission strings natively as TEXT[] without requiring an extra role_permissions join table for small fixed permission sets.
+2. Composite Unique Constraint (serverId, name): Guarantees role names stay unique inside each server while allowing different servers to both create a "Moderator" role.
+3. Composite Foreign Key (serverId, userId): server_member_roles references server_members(serverId, userId) with ON DELETE CASCADE so kicking or removing a member automatically cleans up all assigned roles in PostgreSQL.
+4. Named Multi-Relations (BannedUser & BannedBy): ServerBan references users twice (target user and issuing moderator), using named Prisma relations so each foreign key remains unambiguous.
+5. Middleware Composition Order: authMiddleware -> requirePermission -> validate -> controller ensures unauthenticated or unauthorized requests are rejected before parsing or executing business logic.
+
+Step 6.5 & 6.6 Interview Questions, Answers & Cross-Questions:
+
+1. Q: What is a Composite Foreign Key in PostgreSQL (server_member_roles referencing server_members on serverId and userId), and what does ON DELETE CASCADE guarantee when a member is kicked or leaves?
+   A: A composite foreign key links a group of columns in a child table to a matching composite primary key or unique key in the parent table. Here, it guarantees a role can only be assigned to an existing member of that exact server, and ON DELETE CASCADE automatically deletes all assigned role rows in server_member_roles the instant the member row is removed from server_members.
+   Cross-Question: Why did ServerBan need two named relations (BannedUser and BannedBy) pointing to the users table?
+   A: Because server_bans holds two separate foreign keys referencing users.id — one for the user being banned (userId) and one for the moderator issuing the ban (bannedById). Named relations distinguish both edges clearly for Prisma queries and JOINs.
+
+2. Q: How does our requirePermission RBAC middleware evaluate permissions across server owners, default roles, and multiple assigned roles?
+   A: It loads the requester's server_members row along with server.ownerId, any server roles where isDefault is true, and all custom roles linked through server_member_roles in a single database query. If the requester is not a member it returns 404; if they are the server owner it grants access immediately; otherwise it unions all default and assigned role permissions and checks membership against the required permission, returning 403 if missing.
+   Cross-Question: Why collect permissions into a Set, and why return 404 for non-members vs 403 for unauthorized members?
+   A: A Set deduplicates overlapping permissions across multiple roles and provides O(1) lookup with has(). Returning 404 for non-members prevents outsiders from discovering whether a private server ID exists, while 403 tells verified members they lack the required role permission.
+
+3. Q: What are the tradeoffs between storing permissions in a PostgreSQL TEXT[] array column vs a BIGINT bitmask (like real Discord) vs a normalized role_permissions join table?
+   A: TEXT[] is human-readable, easy to debug in SQL, and avoids extra joins while supporting GIN indexes if needed. A BIGINT bitmask is ultra-compact and checks permissions with fast bitwise AND operations, but is harder to read directly in SQL and limited to 64 bits per column. A normalized role_permissions join table offers strict foreign-key integrity on every permission name and clean relational reporting, at the cost of extra rows and joins.
+   Cross-Question: How does PostgreSQL ensure role names are unique inside one server while allowing two different servers to both have a "Moderator" role?
+   A: Through a composite unique constraint on (serverId, name). Uniqueness is enforced on the pair as a whole rather than on name alone.
+
+4. Q: What is the difference between Kicking and Banning a member, and why must the server owner never be kicked, banned, or allowed to leave without transferring ownership?
+   A: Kicking removes the user's membership row from server_members (cascading away their roles), allowing them to rejoin later via an invite. Banning removes their membership AND inserts a record into server_bans so joinServerByInvite blocks them with 403 until unbanned. Allowing the owner to leave, be kicked, or be banned would leave an orphaned server whose ownerId points to a non-member, breaking server governance.
+   Cross-Question: Why does banMember still insert a ServerBan row even if the target user is not currently a member of the server?
+   A: That enables pre-banning or banning users who just left the server before moderators acted, ensuring they cannot immediately rejoin using an existing active invite link.

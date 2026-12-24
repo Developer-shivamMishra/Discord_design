@@ -1,5 +1,6 @@
 const { createInvite, findInvitesByServerId, findInviteByCode, revokeInviteByCode, findServerMemer, findServerMember, addMemberWithInvite } = require("../dao/invite.dao");
-const { findServerById } = require("../dao/server.dao");
+const { findServerById } = require("../dao/server.dao")
+const { findServerBan } = require("../dao/moderation.dao");;
 const ApiError = require("../utils/ApiError");
 const crypto = require("node:crypto");
 
@@ -129,7 +130,7 @@ const revokeInvite = async (code,userId) => {
 }
 
 const joinServerByInvite = async (code,userId) => {
-    const invite =findInviteByCode(code)
+    const invite =await findInviteByCode(code)
 
     if(!invite) throw new ApiError(404,"Invlid invitation")
 
@@ -137,6 +138,9 @@ const joinServerByInvite = async (code,userId) => {
     throw new ApiError(410, "This invitation is no longer available");  
   }
 
+  const banned = await  findServerBan({serverId:invite.server.id,userId})
+  if(banned) throw new ApiError (403,"you are banned from this server")
+    
   const existingMember = await findServerMember(invite.server.id,userId)
     if (existingMember) {
     throw new ApiError(409, "You are already a member of this server");

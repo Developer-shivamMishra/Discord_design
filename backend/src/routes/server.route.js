@@ -1,10 +1,15 @@
 const express = require("express")
 const authMiddleware = require("../middlewares/auth.middleware")
 const { createServerSchema, updateServerSchema } = require("../validators/server.validator")
-const { createServerController, getMyServerController, getServerDetailsController,updateServerController, deleteServerController } = require("../controllers/server.controller")
+const { createServerController, getMyServerController, getServerDetailsController,updateServerController, deleteServerController, leaveServerController, getServerMembersController } = require("../controllers/server.controller")
 const validate = require("../middlewares/validate.middleware")
 const createInviteShema = require("../validators/invite.validator")
 const {createInviteController,getServerInvitesController} = require("../controllers/invite.controller")
+const requirePermission = require("../middlewares/permissions.middlware")
+const { createRoleController, listRolesController, removeRoleController, assignRoleController, deleteRoleController } = require("../controllers/role.controller")
+const { PERMISSIONS } = require("../constants/permissions")
+const createRoleSchema = require("../validators/role.validators")
+const { kickMemberController, banMemberController, unbanMemberController, listBansController } = require("../controllers/moderations.controller")
 
 const ServerRouter = express.Router()
 
@@ -15,4 +20,15 @@ ServerRouter.patch('/:id',authMiddleware,validate(updateServerSchema),updateServ
 ServerRouter.delete('/:id',authMiddleware,deleteServerController)
 ServerRouter.post('/:id/invites',authMiddleware,validate(createInviteShema),createInviteController)
 ServerRouter.get('/:id/invites',authMiddleware,getServerInvitesController)
+ServerRouter.get('/:id/members',authMiddleware,getServerMembersController)
+ServerRouter.post('/:id/leave',authMiddleware,leaveServerController)
+ServerRouter.post('/:id/roles',authMiddleware,requirePermission(PERMISSIONS.MANAGE_ROLES),validate(createRoleSchema),createRoleController)
+ServerRouter.get('/:id/roles',authMiddleware,requirePermission(PERMISSIONS.VIEW_CHANNELS),listRolesController)
+ServerRouter.delete("/:id/roles/:roleId", authMiddleware, requirePermission(PERMISSIONS.MANAGE_ROLES), deleteRoleController);
+ServerRouter.post("/:id/members/:userId/roles/:roleId", authMiddleware, requirePermission(PERMISSIONS.MANAGE_ROLES), assignRoleController);
+ServerRouter.delete("/:id/members/:userId/roles/:roleId", authMiddleware, requirePermission(PERMISSIONS.MANAGE_ROLES), removeRoleController);
+ServerRouter.delete('/:id/members/:userId',authMiddleware,requirePermission(PERMISSIONS.KICK_MEMBERS),kickMemberController)
+ServerRouter.post('/:id/bans/:userId',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),banMemberController)
+ServerRouter.delete('/:id/bans/:userId',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),unbanMemberController)
+ServerRouter.get('/:id/bans',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),listBansController)
 module.exports = { ServerRouter}

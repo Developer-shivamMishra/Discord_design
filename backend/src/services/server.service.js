@@ -1,4 +1,5 @@
-const { createServer, findServersByUserId, findServerById, updateServerById, deleteServerById } = require("../dao/server.dao");
+
+const { createServer, findServersByUserId, findServerById, updateServerById, deleteServerById, removeServerMember, findServerMemebers } = require("../dao/server.dao");
 const ApiError = require("../utils/ApiError");
 
 const  createNewServer =   async ({name,userId}) => {
@@ -84,4 +85,31 @@ const deleteServer =async (serverId,userId) => {
     }
 }
 
-module.exports  = {createNewServer,getMyServers,getServerDetails,updateServer,deleteServer}
+const  getServerMember = async (serverId,userId) => {
+    const server = await findServerById(serverId,userId)
+     if (!server) {
+    throw new ApiError(404, "Server not found");
+  }
+
+  const members = await  findServerMemebers(serverId)
+
+  return  members.map((member)=>({
+    id:member.user.id,
+    username:member.user.username,
+    avatarUrl :member.user.avatarUrl,
+    joinedAt:member.joinedAt,
+    isOwner:member.user.id=== server.ownerId
+  }))
+}
+
+const  leaveServer = async (serverId,userId) => {
+    const  server=await findServerById(serverId,userId)
+    if(!server) throw new ApiError(404,"server not found")
+
+    if(server.ownerId === userId)  throw  new ApiError(400,"Server owner cannot leave")
+    
+    await removeServerMember(serverId,userId)
+}
+module.exports  = {createNewServer,getMyServers,getServerDetails,updateServer,deleteServer,getServerMember,leaveServer
+
+}
