@@ -1,4 +1,4 @@
-const { createNewServer, getMyServers, getServerDetails, updateServer, deleteServer } = require("../services/server.service");
+const { createNewServer, getMyServers, getServerDetails, updateServer, deleteServer, getServerMember, leaveServer } = require("../services/server.service");
 
 const createServerController = async (req,res) => {
     const  {name} = req.body;
@@ -76,4 +76,25 @@ const deleteServerController = async (req,res) => {
     });
 }
 
-module.exports= {createServerController,getMyServerController,getServerDetailsController,updateServerController,deleteServerController}
+const getServerMembersController = async (req,res) => {
+    const  members  = await getServerMember(req.params.id,req.user.id)
+
+    return res.status(200).json({
+        success:true,
+        message:"Server members fethed succesfully",
+        data:{members}
+    })
+}
+
+const leaveServerController  =  async (req,res) => {
+    const members = await leaveServer(req.params.id,req.user.id)
+      return res.status(200).json({
+    success: true,
+    message: "Left server successfully",
+    data:{
+        members
+    }
+  });
+
+}
+module.exports= {createServerController,getMyServerController,getServerDetailsController,updateServerController,deleteServerController,getServerMembersController,leaveServerController}

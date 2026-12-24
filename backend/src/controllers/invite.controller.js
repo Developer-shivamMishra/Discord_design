@@ -73,7 +73,7 @@ const joinInviteController = async (req,res) => {
       return res.status(200).json({
     success: true,
     message: "Joined server successfully",
-    data: { membership },
+    data: { memeberShip },
   });
 }
 

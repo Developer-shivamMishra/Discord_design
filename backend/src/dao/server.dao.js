@@ -97,4 +97,30 @@ const deleteServerById= async (serverId,ownerId) => {
         }
     })
 }
-module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById};
+
+const  findServerMemeber  = (serverId)=>{
+return prisma.serverMember.findMany({
+  where:{serverId},
+  select:{
+    joinedAt:true,
+    user:{
+      select:{
+        id:true,
+        username:true,
+        avatarUrl:true
+      }
+    }
+  },
+  orderBy:{joinedAt:"asc"}
+})
+}
+
+const removeServerMember =  (serverId,userId) => {
+  return prisma.serverMember.delete({
+    where:{
+
+      serverId_userId:{serverId,userId}
+    }
+  })
+}
+module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById,findServerMemeber,removeServerMember};
