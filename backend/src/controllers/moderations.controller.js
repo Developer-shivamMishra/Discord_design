@@ -1,4 +1,4 @@
-const { kickMember, banMember } = require("../services/moderations.service")
+const { kickMember, banMember, unbanMember, listServerBans } = require("../services/moderations.service")
 
 const kickMemberController = async (req,res) => {
     await kickMember({

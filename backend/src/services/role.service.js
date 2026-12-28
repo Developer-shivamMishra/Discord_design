@@ -33,7 +33,7 @@ const deleteServerRole = async (serverId,roleId) => {
 }
 
 const assignRole = async (serverId,targetUserId,roleId) => {
-    const role = await findRoleById(serverId,roleId)
+    const role = await findRoleById(roleId,serverId)
 
    if (!role) {
     throw new ApiError(404, "Role not found in this server");

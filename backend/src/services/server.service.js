@@ -91,7 +91,7 @@ const  getServerMember = async (serverId,userId) => {
     throw new ApiError(404, "Server not found");
   }
 
-  const members = await  findServerMemebers(serverId)
+  const members = await findServerMemebers(serverId)
 
   return  members.map((member)=>({
     id:member.user.id,
