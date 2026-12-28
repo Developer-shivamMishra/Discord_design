@@ -28,11 +28,11 @@ A real-time gaming community and communication platform built to practice produc
   - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code
   - [x] Step 6.5 — Server member listing and leave-server guardrails
   - [x] Step 6.6 — Custom roles, PostgreSQL TEXT[] RBAC middleware, kick, ban and unban
-- [ ] Step 7: Channels, Categories & Server Sidebar
+- [x] Step 7: Channels, Categories & Server Sidebar
   - [x] Step 7.1 — PostgreSQL tables and relationships for channels and categories
   - [x] Step 7.2 — Category creation, listing, renaming and deletion
   - [x] Step 7.3 — Text and voice channel CRUD with server-level permissions
-  - [ ] Step 7.4 — Server sidebar with grouped and uncategorized channels
+  - [x] Step 7.4 — Server sidebar with grouped and uncategorized channels
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
 - [ ] Step 10: Redis Caching, Socket.IO Redis Adapter & BullMQ Background Notification Workers
@@ -687,4 +687,60 @@ Step 7 Interview Questions, Answers & Cross-Questions:
    Cross-Question: What happens if a manager supplies a channel ID from another server?
    A: The scoped query finds no matching channel and the API returns 404.
 
-Next: Step 7.4 will group channels for the sidebar. Drag-and-drop ordering, automatic default channels, private channels and channel-specific permission overrides are deferred.
+---
+
+### [x] Step 7.4 — Server Sidebar (feat/step-7-channels-categories-permissions)
+
+What was built:
+- GET /api/server/:id/sidebar returns the server's ID, name, owner ID, uncategorized channels and categories in one response.
+- Server owners and members with VIEW_CHANNELS can open the sidebar. Both channel lists exclude private channels.
+- Categories appear even when they have no visible channels. Categories and channels sort by position, then by ID when positions match.
+
+Server Sidebar Flow:
+
+    A member opens Minecraft India
+      -> Authentication identifies the caller
+      -> Permission middleware checks membership and VIEW_CHANNELS
+      -> The controller reads the server ID from the URL
+      -> The DAO loads categories with their channels and separately selects channels without a category
+      -> The service names that second list uncategorizedChannels
+      -> The controller returns both lists in one response
+
+Worked example:
+The server has three public channels. News has no category. Rules and Welcome belong to Information. Events is empty.
+
+    Minecraft India
+      News
+      Information
+        Rules
+        Welcome
+      Events (empty)
+
+Deleting Information clears the category reference on Rules and Welcome. The next sidebar request shows both alongside News. Events stays visible. No channel needs to be copied or recreated.
+
+Verification:
+Six local requests covered missing authentication (401), a member without permission (403), a non-member (404), the owner (200), a member granted VIEW_CHANNELS (200) and a refresh after category deletion (200). The checks also covered ordering, empty categories, hidden private channels and isolation from another server. All test rows were rolled back.
+
+Step 7.4 Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why fetch channels through two relationships?
+   A: The category relationship finds Rules and Welcome. The direct server relationship also reaches News, whose category reference is empty.
+   Cross-Question: How do we prevent duplicates?
+   A: The top-level channel list only includes rows with a null category ID. Categorized channels appear under their parent.
+
+2. Q: Why does Events appear even though it has no channels?
+   A: The query selects the server's categories first. Each category receives a list of matching channels, which can be empty.
+   Cross-Question: What would happen with an inner join between categories and channels?
+   A: An empty category would disappear because it has no matching channel row.
+
+3. Q: What is the N+1 query problem?
+   A: Loading all categories and then making a separate channel query for each category adds one database request per category.
+   Cross-Question: Does a single Prisma call guarantee one SQL statement?
+   A: No. Prisma can load related rows in batches and assemble them into one result. The sidebar avoids issuing a separate query inside a loop.
+
+4. Q: Why sort by ID after position?
+   A: Two channels can share a position. A unique ID gives them a consistent order across requests.
+   Cross-Question: Does sorting repair duplicate positions?
+   A: No. It only determines display order. The stored positions remain unchanged.
+
+Phase 7 scope: Drag-and-drop ordering, automatic default channels, private channel access and channel-specific permission overrides remain deferred.

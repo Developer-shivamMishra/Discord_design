@@ -1,5 +1,5 @@
 
-const { createServer, findServersByUserId, findServerById, updateServerById, deleteServerById, removeServerMember, findServerMemebers } = require("../dao/server.dao");
+const { createServer, findServersByUserId, findServerById, updateServerById, deleteServerById, removeServerMember, findServerMemebers, findServerSidebar } = require("../dao/server.dao");
 const ApiError = require("../utils/ApiError");
 
 const  createNewServer =   async ({name,userId}) => {
@@ -110,6 +110,24 @@ const  leaveServer = async (serverId,userId) => {
     
     await removeServerMember(serverId,userId)
 }
-module.exports  = {createNewServer,getMyServers,getServerDetails,updateServer,deleteServer,getServerMember,leaveServer
+
+const getServerSidebar = async (serverId) => {
+    
+    const server = await findServerSidebar(serverId)
+     if (!server) {
+        throw new ApiError(404, "Server not found");
+    }
+
+    return {
+        id: server.id,
+        name: server.name,
+        ownerId: server.ownerId,
+
+        uncategorizedChannels: server.channels,
+
+        categories: server.categories
+    };
+}
+module.exports  = {createNewServer,getMyServers,getServerDetails,updateServer,deleteServer,getServerMember,leaveServer,getServerSidebar
 
 }

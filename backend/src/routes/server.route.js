@@ -1,7 +1,7 @@
 const express = require("express")
 const authMiddleware = require("../middlewares/auth.middleware")
 const { createServerSchema, updateServerSchema } = require("../validators/server.validator")
-const { createServerController, getMyServerController, getServerDetailsController,updateServerController, deleteServerController, leaveServerController, getServerMembersController } = require("../controllers/server.controller")
+const { createServerController, getMyServerController, getServerDetailsController,updateServerController, deleteServerController, leaveServerController, getServerMembersController, getServerSidebarController } = require("../controllers/server.controller")
 const validate = require("../middlewares/validate.middleware")
 const createInviteShema = require("../validators/invite.validator")
 const {createInviteController,getServerInvitesController} = require("../controllers/invite.controller")
@@ -77,4 +77,6 @@ ServerRouter.delete(
     requirePermission(PERMISSIONS.MANAGE_CHANNELS),
     deleteChannelController
 );
+
+ServerRouter.get("/:id/sidebar",authMiddleware,requirePermission(PERMISSIONS.VIEW_CHANNELS),getServerSidebarController)
 module.exports = { ServerRouter}
