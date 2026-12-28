@@ -123,4 +123,55 @@ const removeServerMember =  (serverId,userId) => {
     }
   })
 }
-module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById,findServerMemebers,removeServerMember};
+
+const sidebarChannelFiedls = {
+  id: true,
+  name: true,
+  type: true,
+  position: true,
+  categoryId: true,
+  topic: true,
+}
+
+const findServerSidebar =async (serverId) => {
+  return prisma.server.findUnique({
+    where:{id:serverId},
+    select:{
+      id:true,
+      name:true,
+      ownerId:true,
+
+      categories:{
+        orderBy:[
+          {position:"asc"},
+          {id:"asc"}
+        ],
+        select:{
+          id:true,name:true,position:true,
+          channels:{
+            where:{serverId,isPrivate:false},
+            orderBy:[
+             { position:"asc"},
+             {id:'asc'},
+            
+            ],
+             select:sidebarChannelFiedls
+          }
+        }
+      },
+
+      channels:{
+        where:{
+          categoryId:null,
+          isPrivate:false
+        },
+        orderBy:[
+          {position:"asc"},
+          {id:"asc"}
+        ],
+        select:sidebarChannelFiedls
+      }
+    }
+  })
+}
+module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById,findServerMemebers,removeServerMember,findServerSidebar};

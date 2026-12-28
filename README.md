@@ -28,7 +28,11 @@ A real-time gaming community and communication platform built to practice produc
   - [x] Step 6.4 — Server invitations, preview, revocation and joining by invite code
   - [x] Step 6.5 — Server member listing and leave-server guardrails
   - [x] Step 6.6 — Custom roles, PostgreSQL TEXT[] RBAC middleware, kick, ban and unban
-- [ ] Step 7: Channels, Categories & Channel-Level Permissions
+- [x] Step 7: Channels, Categories & Server Sidebar
+  - [x] Step 7.1 — PostgreSQL tables and relationships for channels and categories
+  - [x] Step 7.2 — Category creation, listing, renaming and deletion
+  - [x] Step 7.3 — Text and voice channel CRUD with server-level permissions
+  - [x] Step 7.4 — Server sidebar with grouped and uncategorized channels
 - [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
 - [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
 - [ ] Step 10: Redis Caching, Socket.IO Redis Adapter & BullMQ Background Notification Workers
@@ -643,3 +647,100 @@ Step 6.5 & 6.6 Interview Questions, Answers & Cross-Questions:
    A: Kicking removes the user's membership row from server_members (cascading away their roles), allowing them to rejoin later via an invite. Banning removes their membership AND inserts a record into server_bans so joinServerByInvite blocks them with 403 until unbanned. Allowing the owner to leave, be kicked, or be banned would leave an orphaned server whose ownerId points to a non-member, breaking server governance.
    Cross-Question: Why does banMember still insert a ServerBan row even if the target user is not currently a member of the server?
    A: That enables pre-banning or banning users who just left the server before moderators acted, ensuring they cannot immediately rejoin using an existing active invite link.
+
+---
+
+### [x] Steps 7.1–7.3 — Categories and Channels (feat/step-7-channels-categories-permissions)
+
+What was built:
+- Added ServerCategory and Channel models. Every channel belongs to one server and can optionally belong to a category.
+- Added category creation, listing, renaming and deletion. Each category in the list includes its channel count.
+- Added endpoints to create, list, view, update and delete text and voice channel records. Users can edit topics, move channels between categories or leave them uncategorized. Live voice communication remains outside this phase.
+- Reused server permissions. VIEW_CHANNELS allows reading public channels and MANAGE_CHANNELS allows managing channels and categories. Server owners pass both checks.
+- Verified 16 local API requests against PostgreSQL, including validation, permission failures, cross-server access checks and category deletion. The test transaction was rolled back.
+
+Channel Creation Flow:
+
+    A server member submits a channel name and optional category
+      -> Authentication identifies the member
+      -> Permission middleware checks membership and MANAGE_CHANNELS
+      -> Zod validates the request and defaults the channel type to TEXT
+      -> The service checks that the category belongs to this server
+      -> The DAO finds the highest position in the group and inserts the channel
+      -> The API returns the created channel with HTTP 201
+
+Key Engineering Concepts Learned:
+1. Nullable foreign keys: Deleting a category clears the category reference on its channels. Deleting a server removes its categories and channels.
+2. Partial updates: Omitting a field preserves its value. Sending null for the topic or category clears that value.
+3. Server boundaries: A category ID can exist in another server. Checking both IDs prevents a channel from being linked to the wrong community.
+4. Channel positions: Each category and the uncategorized group have separate positions. Concurrent creation or moving channels can produce ties, so the sidebar needs a stable secondary sort.
+
+Step 7 Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why does deleting a category preserve its channels?
+   A: A category organizes channels. PostgreSQL clears the optional category reference while preserving each channel's server membership.
+   Cross-Question: How can a user move one channel out of a category without deleting the category?
+   A: Set the channel's category reference to null in a partial update.
+
+2. Q: Why check the server ID again after the permission middleware succeeds?
+   A: The middleware checks the caller's rights in the requested server. The database query must also check that the target channel belongs to that server.
+   Cross-Question: What happens if a manager supplies a channel ID from another server?
+   A: The scoped query finds no matching channel and the API returns 404.
+
+---
+
+### [x] Step 7.4 — Server Sidebar (feat/step-7-channels-categories-permissions)
+
+What was built:
+- GET /api/server/:id/sidebar returns the server's ID, name, owner ID, uncategorized channels and categories in one response.
+- Server owners and members with VIEW_CHANNELS can open the sidebar. Both channel lists exclude private channels.
+- Categories appear even when they have no visible channels. Categories and channels sort by position, then by ID when positions match.
+
+Server Sidebar Flow:
+
+    A member opens Minecraft India
+      -> Authentication identifies the caller
+      -> Permission middleware checks membership and VIEW_CHANNELS
+      -> The controller reads the server ID from the URL
+      -> The DAO loads categories with their channels and separately selects channels without a category
+      -> The service names that second list uncategorizedChannels
+      -> The controller returns both lists in one response
+
+Worked example:
+The server has three public channels. News has no category. Rules and Welcome belong to Information. Events is empty.
+
+    Minecraft India
+      News
+      Information
+        Rules
+        Welcome
+      Events (empty)
+
+Deleting Information clears the category reference on Rules and Welcome. The next sidebar request shows both alongside News. Events stays visible. No channel needs to be copied or recreated.
+
+Verification:
+Six local requests covered missing authentication (401), a member without permission (403), a non-member (404), the owner (200), a member granted VIEW_CHANNELS (200) and a refresh after category deletion (200). The checks also covered ordering, empty categories, hidden private channels and isolation from another server. All test rows were rolled back.
+
+Step 7.4 Interview Questions, Answers & Cross-Questions:
+
+1. Q: Why fetch channels through two relationships?
+   A: The category relationship finds Rules and Welcome. The direct server relationship also reaches News, whose category reference is empty.
+   Cross-Question: How do we prevent duplicates?
+   A: The top-level channel list only includes rows with a null category ID. Categorized channels appear under their parent.
+
+2. Q: Why does Events appear even though it has no channels?
+   A: The query selects the server's categories first. Each category receives a list of matching channels, which can be empty.
+   Cross-Question: What would happen with an inner join between categories and channels?
+   A: An empty category would disappear because it has no matching channel row.
+
+3. Q: What is the N+1 query problem?
+   A: Loading all categories and then making a separate channel query for each category adds one database request per category.
+   Cross-Question: Does a single Prisma call guarantee one SQL statement?
+   A: No. Prisma can load related rows in batches and assemble them into one result. The sidebar avoids issuing a separate query inside a loop.
+
+4. Q: Why sort by ID after position?
+   A: Two channels can share a position. A unique ID gives them a consistent order across requests.
+   Cross-Question: Does sorting repair duplicate positions?
+   A: No. It only determines display order. The stored positions remain unchanged.
+
+Phase 7 scope: Drag-and-drop ordering, automatic default channels, private channel access and channel-specific permission overrides remain deferred.
