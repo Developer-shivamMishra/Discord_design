@@ -98,7 +98,7 @@ const deleteServerById= async (serverId,ownerId) => {
     })
 }
 
-const  findServerMemeber  = (serverId)=>{
+const  findServerMemebers  = (serverId)=>{
 return prisma.serverMember.findMany({
   where:{serverId},
   select:{
@@ -123,4 +123,4 @@ const removeServerMember =  (serverId,userId) => {
     }
   })
 }
-module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById,findServerMemeber,removeServerMember};
+module.exports = { createServer, findServersByUserId, findServerById ,updateServerById,deleteServerById,findServerMemebers,removeServerMember};

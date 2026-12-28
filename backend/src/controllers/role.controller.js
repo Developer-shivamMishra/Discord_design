@@ -1,4 +1,4 @@
-const { createServerRole, listServerRole, deleteServerRole } = require("../services/role.service");
+const { createServerRole, listServerRole, deleteServerRole, assignRole, removeRole } = require("../services/role.service");
 
 const createRoleController = async (req,res) => {
     const serverId =req.params.id;

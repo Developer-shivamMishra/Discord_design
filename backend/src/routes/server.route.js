@@ -10,6 +10,8 @@ const { createRoleController, listRolesController, removeRoleController, assignR
 const { PERMISSIONS } = require("../constants/permissions")
 const createRoleSchema = require("../validators/role.validators")
 const { kickMemberController, banMemberController, unbanMemberController, listBansController } = require("../controllers/moderations.controller")
+const { createCategorySchema } = require("../validators/category.validator")
+const { createCategoryController, getCategoriesController, updateCategoryController, deleteCategoryController } = require("../controllers/category.controller")
 
 const ServerRouter = express.Router()
 
@@ -31,4 +33,11 @@ ServerRouter.delete('/:id/members/:userId',authMiddleware,requirePermission(PERM
 ServerRouter.post('/:id/bans/:userId',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),banMemberController)
 ServerRouter.delete('/:id/bans/:userId',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),unbanMemberController)
 ServerRouter.get('/:id/bans',authMiddleware,requirePermission(PERMISSIONS.BAN_MEMBERS),listBansController)
+
+ServerRouter.post("/:id/categories",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),validate(createCategorySchema),createCategoryController)
+ServerRouter.get("/:id/categories",authMiddleware,requirePermission(PERMISSIONS.VIEW_CHANNELS),getCategoriesController)
+ServerRouter.patch("/:id/categories/:categoryId",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),validate(createCategorySchema),updateCategoryController)
+ServerRouter.delete( "/:id/categories/:categoryId",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),
+    deleteCategoryController
+);
 module.exports = { ServerRouter}

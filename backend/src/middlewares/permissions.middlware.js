@@ -16,13 +16,13 @@ const  requirePermission= (permission) => {
     const perm = new Set()
 
     for(const defaultRole of member.server.roles){
-        for(const p   of defaultRole.permission){
+        for(const p   of defaultRole.permissions){
             perm.add(p)
         }
     }
 
     for (const memberRole of member.roles) {
-      for (const p of memberRole.role.permission) {
+      for (const p of memberRole.role.permissions) {
         perm.add(p);
       }
     }
