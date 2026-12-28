@@ -12,6 +12,8 @@ const createRoleSchema = require("../validators/role.validators")
 const { kickMemberController, banMemberController, unbanMemberController, listBansController } = require("../controllers/moderations.controller")
 const { createCategorySchema } = require("../validators/category.validator")
 const { createCategoryController, getCategoriesController, updateCategoryController, deleteCategoryController } = require("../controllers/category.controller")
+const { createChannelSchema, updateChannelSchema } = require("../validators/channel.validator")
+const { createChannelController, getChannelsController, updateChannelController, deleteChannelController, getChannelDetailsController } = require("../controllers/channel.controller")
 
 const ServerRouter = express.Router()
 
@@ -39,5 +41,40 @@ ServerRouter.get("/:id/categories",authMiddleware,requirePermission(PERMISSIONS.
 ServerRouter.patch("/:id/categories/:categoryId",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),validate(createCategorySchema),updateCategoryController)
 ServerRouter.delete( "/:id/categories/:categoryId",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),
     deleteCategoryController
+);
+
+// Create channel
+ServerRouter.post("/:id/channels",authMiddleware,requirePermission(PERMISSIONS.MANAGE_CHANNELS),validate(createChannelSchema),createChannelController)
+
+// Get all channels
+ServerRouter.get(
+    "/:id/channels",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+    getChannelsController
+)
+
+// Update channel
+ServerRouter.patch(
+    "/:id/channels/:channelId",
+    authMiddleware,
+    requirePermission(PERMISSIONS.MANAGE_CHANNELS),
+    validate(updateChannelSchema),
+    updateChannelController
+);
+ServerRouter.get(
+    "/:id/channels/:channelId",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+    getChannelDetailsController
+);
+
+
+// Delete channel
+ServerRouter.delete(
+    "/:id/channels/:channelId",
+    authMiddleware,
+    requirePermission(PERMISSIONS.MANAGE_CHANNELS),
+    deleteChannelController
 );
 module.exports = { ServerRouter}
