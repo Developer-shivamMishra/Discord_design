@@ -14,6 +14,9 @@ const { createCategorySchema } = require("../validators/category.validator")
 const { createCategoryController, getCategoriesController, updateCategoryController, deleteCategoryController } = require("../controllers/category.controller")
 const { createChannelSchema, updateChannelSchema } = require("../validators/channel.validator")
 const { createChannelController, getChannelsController, updateChannelController, deleteChannelController, getChannelDetailsController } = require("../controllers/channel.controller")
+const {getMessageSchema,createMessageSchema, editMessageSchema} = require("../validators/message.validator")
+const {getMessagesController,sendMessageController, editMessageController, deleteMessageController} = require("../controllers/message.controller")
+const validateQuery = require("../middlewares/query.middleware")
 
 const ServerRouter = express.Router()
 
@@ -79,4 +82,34 @@ ServerRouter.delete(
 );
 
 ServerRouter.get("/:id/sidebar",authMiddleware,requirePermission(PERMISSIONS.VIEW_CHANNELS),getServerSidebarController)
+
+ServerRouter.post(
+    "/:id/channels/:channelId/messages",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+    requirePermission(PERMISSIONS.SEND_MESSAGES),
+    validate(createMessageSchema),
+    sendMessageController
+
+)
+
+ServerRouter.get("/:id/channels/:channelId/messages",authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+    validateQuery(getMessageSchema),
+   getMessagesController
+)
+
+ServerRouter.patch("/:id/channels/:channelId/messages/:messageId",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+    requirePermission(PERMISSIONS.SEND_MESSAGES),
+    validate(editMessageSchema),
+    editMessageController
+)
+
+ServerRouter.delete("/:id/channels/:channelId/messages/:messageId",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+   deleteMessageController
+)
 module.exports = { ServerRouter}

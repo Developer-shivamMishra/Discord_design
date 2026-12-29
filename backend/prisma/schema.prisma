@@ -29,6 +29,7 @@ model User {
   ownedServers       Server[]
   memberships        ServerMember[]
   createInvites      ServerInvite[]
+  messages           Message[]
 
   bans       ServerBan[] @relation("BannedUser")
   issuedBans ServerBan[] @relation("BannedBy")
@@ -203,7 +204,32 @@ model Channel {
   server   Server          @relation(fields: [serverId], references: [id], onDelete: Cascade)
   category ServerCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
+  messages Message[]
+
   @@index([serverId, position])
   @@index([categoryId, position])
   @@map("channels")
+}
+
+model Message {
+  id        String    @id @default(uuid())
+  channelId String
+  authorId  String?
+  replyToId String?
+  content   String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  editedAt  DateTime?
+  deletedAt DateTime?
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  replyTo Message?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies Message[] @relation("MessageReplies")
+
+  @@index([channelId, createdAt, id])
+  @@index([authorId])
+  @@index([replyToId])
+  @@map("messages")
 }
