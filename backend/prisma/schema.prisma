@@ -14,22 +14,24 @@ datasource db {
 }
 
 model User {
-  id                 String              @id @default(uuid())
-  username           String              @unique
-  email              String              @unique
-  passwordHash       String?
-  googleId           String?             @unique
-  avatarUrl          String?
-  bio                String?
-  isEmailVerified    Boolean             @default(false)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-  sessions           Session[]
-  verificationTokens VerificationToken[]
-  ownedServers       Server[]
-  memberships        ServerMember[]
-  createInvites      ServerInvite[]
-  messages           Message[]
+  id                      String               @id @default(uuid())
+  username                String               @unique
+  email                   String               @unique
+  passwordHash            String?
+  googleId                String?              @unique
+  avatarUrl               String?
+  bio                     String?
+  isEmailVerified         Boolean              @default(false)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+  sessions                Session[]
+  verificationTokens      VerificationToken[]
+  ownedServers            Server[]
+  memberships             ServerMember[]
+  createInvites           ServerInvite[]
+  messages                Message[]
+  reactions               MessageReaction[]
+  conversationMemberships ConversationMember[]
 
   bans       ServerBan[] @relation("BannedUser")
   issuedBans ServerBan[] @relation("BannedBy")
@@ -212,24 +214,74 @@ model Channel {
 }
 
 model Message {
-  id        String    @id @default(uuid())
-  channelId String
-  authorId  String?
-  replyToId String?
-  content   String
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  editedAt  DateTime?
-  deletedAt DateTime?
+  id             String    @id @default(uuid())
+  channelId      String?
+  conversationId String?
+  authorId       String?
+  replyToId      String?
+  content        String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  editedAt       DateTime?
+  deletedAt      DateTime?
 
-  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  author  User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
-
-  replyTo Message?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies Message[] @relation("MessageReplies")
+  channel      Channel?          @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  author       User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  replyTo      Message?          @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]         @relation("MessageReplies")
+  reactions    MessageReaction[]
 
   @@index([channelId, createdAt, id])
   @@index([authorId])
   @@index([replyToId])
+  @@index([conversationId, createdAt, id])
   @@map("messages")
+}
+
+model MessageReaction {
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+  @@index([userId])
+  @@map("message_reactions")
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+model Conversation {
+  id        String           @id @default(uuid())
+  type      ConversationType @default(DIRECT)
+  directKey String?          @unique
+  name      String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@map("Conversations")
+}
+
+model ConversationMember {
+  conversationId String
+  userId         String
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
 }

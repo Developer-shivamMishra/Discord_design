@@ -1,4 +1,5 @@
 const {getMessage,sendMessage, editMessage, deleteMessage} = require("../services/message.service");
+const { getIO } = require("../sockets");
 
 const sendMessageController  =async (req,res) => {
     const serverId= req.params.id;
@@ -14,6 +15,17 @@ const sendMessageController  =async (req,res) => {
         content,
         replyToId
     })
+
+    const io = getIO()
+
+    const roomName= `channel:${channelId}`
+    console.log("Broadcasting to:",roomName);
+    
+console.log(
+    "Connected sockets:",
+    io.sockets.adapter.rooms.get(roomName)
+);
+    io.to(roomName).emit("message:new",message)
 
      return res.status(201).json({
         success: true,
@@ -60,6 +72,11 @@ const editMessageController = async (req,res) => {
         content
     })
 
+    const  io = getIO()
+
+    const roomName= `channel:${channelId}`
+    
+    io.to(roomName).emit("message:updated",message)
 
     return res.status(200).json({
         success: true,
@@ -83,6 +100,11 @@ const deleteMessageController = async (req, res) => {
         messageId,
         userId
     });
+
+    const io = getIO()
+    const roomName = `channel:${channelId}`
+
+    io.to(roomName).emit("message:deleted",deletedMessage)
 
     return res.status(200).json({
         success: true,

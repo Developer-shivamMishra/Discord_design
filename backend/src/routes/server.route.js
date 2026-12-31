@@ -17,6 +17,8 @@ const { createChannelController, getChannelsController, updateChannelController,
 const {getMessageSchema,createMessageSchema, editMessageSchema} = require("../validators/message.validator")
 const {getMessagesController,sendMessageController, editMessageController, deleteMessageController} = require("../controllers/message.controller")
 const validateQuery = require("../middlewares/query.middleware")
+const reactionSchema = require("../validators/reaction.validator")
+const { addReactionController, removeReactionController } = require("../controllers/reaction.controller")
 
 const ServerRouter = express.Router()
 
@@ -111,5 +113,18 @@ ServerRouter.delete("/:id/channels/:channelId/messages/:messageId",
     authMiddleware,
     requirePermission(PERMISSIONS.VIEW_CHANNELS),
    deleteMessageController
+)
+
+ServerRouter.put("/:id/channels/:channelId/messages/:messageId/reactions",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+        validate(reactionSchema),
+        addReactionController 
+)
+ServerRouter.delete("/:id/channels/:channelId/messages/:messageId/reactions",
+    authMiddleware,
+    requirePermission(PERMISSIONS.VIEW_CHANNELS),
+     validate(reactionSchema),
+     removeReactionController
 )
 module.exports = { ServerRouter}
