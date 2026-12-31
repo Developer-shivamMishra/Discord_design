@@ -43,7 +43,12 @@ A real-time gaming community and communication platform built to practice produc
   - [x] Step 8.7 — Channel reactions and emoji counts
   - [x] Step 8.8 — Authenticated Socket.IO rooms, message events and channel typing indicators
   - [x] Step 8.9 — Direct conversations, history and live delivery
-- [ ] Step 9 — Online presence and Socket.IO acknowledgements
+- [x] Step 9 — Online presence and Socket.IO acknowledgements
+  - [x] Step 9.1 — Detect online and offline transitions
+  - [x] Step 9.2 — Count active connections across tabs and devices
+  - [x] Step 9.3 — Send presence updates to shared server and conversation members
+  - [x] Step 9.4 — Acknowledge channel joins, leaves and errors
+  - [x] Step 9.5 — Verify presence transitions and channel responses
 - [ ] Messaging follow-up — Group conversations
 - [ ] Step 10: Redis Caching, Socket.IO Redis Adapter & BullMQ Background Notification Workers
 - [ ] Step 11: File/Image Uploads (Multer + ImageKit), Rate Limiting & PostgreSQL Indexing
@@ -828,4 +833,55 @@ Postman testing covered channel history, edits, deletion, replies, reactions and
 3. **Why use a personal room for direct messages?**
    One user can have several open devices. Each joins the same room and can receive messages without opening that chat first.
    **Does a successful HTTP response prove both users received the event?**
-   No. It confirms the send request succeeded. A disconnected device can recover through history. Explicit acknowledgements are planned for Step 9.
+   No. It confirms the send request succeeded. A disconnected device can recover through history. Step 9 adds acknowledgements for channel actions. DM delivery receipts remain separate.
+
+---
+
+### [x] Steps 9.1–9.5 — Online Presence and Socket.IO Acknowledgements
+
+**What was built**
+
+- Each authenticated socket joins a personal room. Its size gives the number of active connections for that user on this server.
+- Prisma finds other users who share a server or conversation with the user whose status changed. Each matching user appears once, even if they share several servers.
+- Socket.IO sends `presence:update` with the user ID and current status to those users' personal rooms. An empty recipient list stops the broadcast.
+- Clients can request an acknowledgement (ACK) when joining or leaving a channel. A successful ACK contains the channel details. A failed ACK contains a false success flag and a message.
+- Clients that skip ACK receive `channel:joined`, `channel:left` or `channel:error` instead.
+
+**Worked example**
+
+| Action | Active connections | What a connected conversation partner sees |
+|---|---:|---|
+| Open the first tab | 1 | ONLINE |
+| Open a second tab | 2 | No change |
+| Close the first tab | 1 | No change |
+| Close the last tab | 0 | OFFLINE |
+
+**Verification**
+
+Postman checks covered multiple connections, presence updates in both directions and successful join and leave acknowledgements. A separate local simulation checked 20 channel cases with ACK enabled and disabled. Each request produced one response. Simulated presence checks covered the first connection, the last disconnect, recipient targeting and an empty recipient list.
+
+**Current limits**
+
+Presence updates describe changes. A newly connected client still needs an initial list to see who was already online. Room counts are local to one server process. Running several backend instances will require shared presence tracking.
+
+**Step 9 interview questions, answers and cross-questions**
+
+1. **Why check presence before joining the personal room?**
+   Once the new socket joins, the count is already at least one. Checking first lets the server recognize the transition from zero connections.
+   **Why check after disconnect?**
+   Socket.IO has removed that socket from its rooms by then. Any remaining connections belong to other open sessions.
+
+2. **Can two connections mean one device?**
+   Yes. Two browser tabs can open separate connections on one laptop.
+   **What happens when one tab closes?**
+   The remaining socket keeps the account online.
+
+3. **Why read PostgreSQL when presence lives in memory?**
+   PostgreSQL records who shares a server or conversation. The socket adapter tracks who is currently connected.
+   **Why check the status again after the query?**
+   A user may reconnect while the database is finding recipients. Reading the latest count reduces stale updates.
+
+4. **How does an ACK differ from a broadcast?**
+   An ACK answers one request. A broadcast can reach several connected clients.
+   **Why return immediately after invoking the callback?**
+   It prevents the fallback event from sending a second response for the same action.
