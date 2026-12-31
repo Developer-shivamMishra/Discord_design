@@ -9,6 +9,7 @@ const authRouter = require("./routes/auth.routes")
 const userRouter = require("./routes/user.route")
 const { ServerRouter } = require("./routes/server.route")
 const inviteRouter = require("./routes/invite.route")
+const ConvoRotuer = require("./routes/conversations.route")
 
 
 
@@ -40,6 +41,7 @@ app.use('/api/auth',authRouter)
 app.use('/api/user',userRouter)
 app.use("/api/server",ServerRouter)
 app.use("/api/invite",inviteRouter)
+app.use("/api/conversations",ConvoRotuer)
 app.use(notFoundHandler)
 app.use(errorHanlder)
 

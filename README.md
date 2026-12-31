@@ -33,8 +33,18 @@ A real-time gaming community and communication platform built to practice produc
   - [x] Step 7.2 — Category creation, listing, renaming and deletion
   - [x] Step 7.3 — Text and voice channel CRUD with server-level permissions
   - [x] Step 7.4 — Server sidebar with grouped and uncategorized channels
-- [ ] Step 8: Real-Time & REST Messaging, Replies, Reactions & Direct/Group Conversations
-- [ ] Step 9: Socket.IO Rooms, Auth Middleware, Presence, Typing Indicators & Acknowledgements
+- [x] Step 8 — Channel messaging and one-to-one conversations
+  - [x] Step 8.1 — Message schema, foreign keys and indexes
+  - [x] Step 8.2 — Send text channel messages
+  - [x] Step 8.3 — Cursor-based history
+  - [x] Step 8.4 — Edit your own messages
+  - [x] Step 8.5 — Soft deletion and moderation
+  - [x] Step 8.6 — Replies and previews
+  - [x] Step 8.7 — Channel reactions and emoji counts
+  - [x] Step 8.8 — Authenticated Socket.IO rooms, message events and channel typing indicators
+  - [x] Step 8.9 — Direct conversations, history and live delivery
+- [ ] Step 9 — Online presence and Socket.IO acknowledgements
+- [ ] Messaging follow-up — Group conversations
 - [ ] Step 10: Redis Caching, Socket.IO Redis Adapter & BullMQ Background Notification Workers
 - [ ] Step 11: File/Image Uploads (Multer + ImageKit), Rate Limiting & PostgreSQL Indexing
 - [ ] Step 12: React Frontend (Router, Axios Refresh Interceptors, Hook Form, Socket.IO Client)
@@ -744,3 +754,78 @@ Step 7.4 Interview Questions, Answers & Cross-Questions:
    A: No. It only determines display order. The stored positions remain unchanged.
 
 Phase 7 scope: Drag-and-drop ordering, automatic default channels, private channel access and channel-specific permission overrides remain deferred.
+
+---
+
+### [x] Steps 8.1–8.7 — Channel Messages, Replies and Reactions (codex/step-8-messaging)
+
+**What was built**
+- Members can send messages and read history in text channels. Authors can edit their own messages. Authors, server owners and members with MANAGE_MESSAGES can soft-delete messages.
+- History shows the newest messages first. PostgreSQL indexes the destination, creation time and message ID together. The ID breaks ties when timestamps match.
+- A reply stores the original message ID. The service hides the preview if the original was deleted or belongs to another destination.
+- Each user can add an emoji once per message. History groups reactions by message and emoji for the current page.
+
+**Worked example**
+
+    A user asks for two messages
+      -> Prisma fetches up to three, newest first
+      -> The service returns messages A and B
+      -> The extra row C tells the client that more history exists
+      -> The next request uses B as its cursor and starts with C
+
+**Interview questions, answers and cross-questions**
+
+1. **Why use the last visible message as the cursor?**
+   Using the extra row would skip it on the next page.
+   **What if someone deletes the cursor message?**
+   Soft deletion preserves its timestamp and ID. The cursor lookup can still locate it while history hides deleted rows.
+
+2. **Why keep a reply when its original message is deleted?**
+   The reply has its own author and content. Hiding the preview preserves the conversation without displaying the deleted text.
+   **Does soft deletion erase the original text from PostgreSQL?**
+   No. It records a deletion time. The application must filter what readers can see.
+
+3. **What prevents duplicate reactions when two requests arrive together?**
+   PostgreSQL enforces a combined primary key on the message, user and emoji. Prisma skips duplicate inserts.
+   **Can the same user add a different emoji?**
+   Yes. A different emoji creates a distinct key.
+
+---
+
+### [x] Steps 8.8–8.9 — Real-Time Channels and Direct Messages (codex/step-8-messaging)
+
+**What was built**
+- Socket.IO verifies the access token when a client connects. Each connection joins its user's personal room. Joining a text channel also requires membership and VIEW_CHANNELS.
+- Channel subscribers receive new, edited and deleted message events. Other sockets in the room receive typing updates. A three-second inactivity timer clears the indicator.
+- Opening a direct conversation sorts the two user IDs into a unique pair key. Either person can reopen the same conversation.
+- A PostgreSQL check constraint requires exactly one destination per message, either a channel or a conversation. The schema allows a group type, but group creation and membership management remain pending.
+
+**Direct message flow**
+
+    A sender submits a message using the conversation ID
+      -> Authentication identifies the sender
+      -> The service checks conversation membership
+      -> One transaction updates the conversation timestamp and saves the message
+      -> After commit, the controller emits dm:new to both members' personal rooms
+      -> Connected devices receive the message and offline users can fetch history later
+
+**Verification**
+
+Postman testing covered channel history, edits, deletion, replies, reactions and typing. Two authenticated sockets confirmed direct message delivery in both directions. During testing, one test message went to a different chat because the request reused its conversation ID. Checking the conversation's member IDs in PostgreSQL identified the URL to use.
+
+**Interview questions, answers and cross-questions**
+
+1. **How do the three IDs differ when sending a reply?**
+   The access token identifies the sender. The conversation ID selects the chat. The reply ID identifies the original message.
+   **Can a user reply to a message from another chat?**
+   The database lookup requires the original message to belong to this conversation and have no deletion timestamp.
+
+2. **Why update the conversation and insert the message in one transaction?**
+   If the insert fails, the timestamp rolls back too. A failed send cannot move the chat to the top of the list.
+   **Why emit the socket event after commit?**
+   Otherwise clients could display a message that PostgreSQL later rolls back.
+
+3. **Why use a personal room for direct messages?**
+   One user can have several open devices. Each joins the same room and can receive messages without opening that chat first.
+   **Does a successful HTTP response prove both users received the event?**
+   No. It confirms the send request succeeded. A disconnected device can recover through history. Explicit acknowledgements are planned for Step 9.

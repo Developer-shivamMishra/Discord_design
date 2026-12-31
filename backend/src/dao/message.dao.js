@@ -1,3 +1,4 @@
+
 const { prisma } = require("../config/db");
 
 const authorFields = {
@@ -8,6 +9,7 @@ const messageFields= {
     id:true,
     content:true,
     channelId:true,
+    conversationId:true,
     authorId:true,
     createdAt:true,
     updatedAt:true,
@@ -20,7 +22,9 @@ const messageFields= {
         select: {
             id: true,
             channelId: true,
+            conversationId:true,
             content: true,
+            
             deletedAt: true,
             author: authorFields
         }
@@ -127,6 +131,121 @@ const softDeleteMessage = async (messageId,channelId) => {
         }
     })
 }
+
+const createConversationMessage = async ({conversationId,authorId,content,replyToId}) => {
+   
+    return prisma.$transaction(async (tx) => {
+        
+        const conversation = await tx.conversation.update({
+            where:{
+                id:conversationId,
+                members:{
+                    some:{
+                        userId:authorId
+                    }
+                }
+            },
+            data:{
+                updatedAt:new Date()
+            },
+            select:{
+                members:{
+                    select:{
+                        userId:true
+                    }
+                }
+            }
+        })
+
+        const message = await tx.message.create({
+            data:{
+                content,
+                conversation:{
+                    connect:{
+                        id:conversationId
+                    }
+                },
+
+                author:{
+                    connect:{
+                        id:authorId
+                    }
+                },
+
+                replyTo:replyToId?{
+                    connect:{
+                        id:replyToId,
+                        conversationId,
+                        deletedAt:null
+                    }
+                }:undefined
+            },
+            select:messageFields
+        })
+        return {
+            message,
+            memberIds :conversation.members.map(
+                member => member.userId
+            )
+        }
+    })
+}
+
+const findConversationCursor = async (messageId,conversationId,userId) => {
+    
+    return prisma.message.findUnique({
+        where:{
+            id:messageId,
+            conversationId,
+            conversation:{
+                members:{
+                    some:{userId}
+                }
+            }
+        },
+        select:{id:true,createdAt:true}
+    })
+}
+
+const  findConversationMessages = async ({
+    conversationId,userId,limit,cursorMessage
+}) => {
+    
+    const where = {
+        conversationId,deletedAt:null,conversation:{
+            members:{
+                some:{userId}
+            }
+        }
+    }
+
+    if (cursorMessage) {
+        where.OR = [
+            {
+                createdAt:{
+                    lt:cursorMessage.createdAt
+                }
+            },
+            {
+                createdAt:cursorMessage.createdAt,
+                id:{
+                    lt:cursorMessage.id
+                }
+            }
+        ]
+    }
+
+
+    return prisma.message.findMany({
+        where,
+        orderBy:[
+            {createdAt:"desc"},
+            {id: "desc"}
+        ],
+        take:limit+1,
+        select:messageFields
+    })
+}
 module.exports = {
     createMessage,
     messageFields,
@@ -134,5 +253,8 @@ module.exports = {
     findChannelMessages,
     findMessageById,
     updateMessage,
-    softDeleteMessage
+    softDeleteMessage,
+    createConversationMessage,
+    findConversationCursor,
+    findConversationMessages
 };
